@@ -98,3 +98,31 @@ struct AppData: Codable {
 
     static let empty = AppData(child: nil, allergens: [], seenDisclaimer: false)
 }
+
+// MARK: - Derived view models
+//
+// Swift can't form a key path to a tuple element (`\.exposure.id` on a tuple
+// fails to compile), which breaks `ForEach(_:id:)`. These small Identifiable
+// structs stand in for the tuples we surface to the UI.
+
+/// One logged taste paired with the allergen it belongs to.
+struct ExposureEntry: Identifiable {
+    let allergen: Allergen
+    let exposure: Exposure
+    var id: Exposure.ID { exposure.id }
+}
+
+/// A clean recent taste still inside its ~2-hour watch window.
+struct WatchItem: Identifiable {
+    let allergen: Allergen
+    let exposure: Exposure
+    let minutesLeft: Int
+    var id: Exposure.ID { exposure.id }
+}
+
+/// Exposures grouped by calendar day, for the timeline.
+struct DayGroup: Identifiable {
+    let day: Date
+    let items: [ExposureEntry]
+    var id: Date { day }
+}

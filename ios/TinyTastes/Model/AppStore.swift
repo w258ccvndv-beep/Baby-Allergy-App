@@ -117,22 +117,22 @@ final class AppStore {
     var reactionFoods: [Allergen] { data.allergens.filter { $0.status == .reaction } }
     var notStartedFoods: [Allergen] { data.allergens.filter { $0.exposures.isEmpty } }
 
-    var allExposures: [(allergen: Allergen, exposure: Exposure)] {
+    var allExposures: [ExposureEntry] {
         data.allergens
-            .flatMap { a in a.exposures.map { (allergen: a, exposure: $0) } }
+            .flatMap { a in a.exposures.map { ExposureEntry(allergen: a, exposure: $0) } }
             .sorted { $0.exposure.date > $1.exposure.date }
     }
 
     /// Allergens introduced cleanly within the last 2 hours — still worth watching.
-    var activeWatch: [(allergen: Allergen, exposure: Exposure, minutesLeft: Int)] {
+    var activeWatch: [WatchItem] {
         let now = Date()
-        var result: [(allergen: Allergen, exposure: Exposure, minutesLeft: Int)] = []
+        var result: [WatchItem] = []
         for a in data.allergens {
             for e in a.exposures where e.reaction == .none {
                 let elapsed = now.timeIntervalSince(e.date)
                 if elapsed >= 0, elapsed <= 2 * 3600 {
                     let left = Int((2 * 3600 - elapsed) / 60)
-                    result.append((allergen: a, exposure: e, minutesLeft: max(0, left)))
+                    result.append(WatchItem(allergen: a, exposure: e, minutesLeft: max(0, left)))
                 }
             }
         }

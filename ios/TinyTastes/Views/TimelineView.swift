@@ -3,10 +3,12 @@ import SwiftUI
 struct TimelineView: View {
     @Environment(AppStore.self) private var store
 
-    private var grouped: [(day: Date, items: [(allergen: Allergen, exposure: Exposure)])] {
+    private var grouped: [DayGroup] {
         let cal = Calendar.current
         let dict = Dictionary(grouping: store.allExposures) { cal.startOfDay(for: $0.exposure.date) }
-        return dict.keys.sorted(by: >).map { ($0, dict[$0]!.sorted { $0.exposure.date > $1.exposure.date }) }
+        return dict.keys.sorted(by: >).map { day in
+            DayGroup(day: day, items: dict[day]!.sorted { $0.exposure.date > $1.exposure.date })
+        }
     }
 
     var body: some View {
@@ -20,9 +22,9 @@ struct TimelineView: View {
                     )
                 } else {
                     List {
-                        ForEach(grouped, id: \.day) { group in
+                        ForEach(grouped) { group in
                             Section(group.day.relativeDayLabel) {
-                                ForEach(group.items, id: \.exposure.id) { item in
+                                ForEach(group.items) { item in
                                     NavigationLink(value: item.allergen) {
                                         HStack(spacing: 12) {
                                             Text(item.allergen.emoji).font(.title3).frame(width: 30)

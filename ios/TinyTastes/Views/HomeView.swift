@@ -27,7 +27,7 @@ struct HomeView: View {
                     }
 
                     // Active watch windows
-                    ForEach(store.activeWatch, id: \.exposure.id) { item in
+                    ForEach(store.activeWatch) { item in
                         Banner(style: .watch,
                                title: "👀 Watching \(item.allergen.name)",
                                message: "Introduced \(item.exposure.date.formatted(date: .omitted, time: .shortened)). Keep an eye out for about \(item.minutesLeft) more min.")
