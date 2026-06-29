@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no" />
+  <meta name="description" content="Track and safely introduce common food allergens to your baby." />
+
+  <title>Tiny Tastes — Allergen Tracker</title>
+
+  <!-- PWA / iOS home-screen app -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <meta name="theme-color" content="#ff8a65" media="(prefers-color-scheme: light)" />
+  <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Tiny Tastes" />
+  <link rel="apple-touch-icon" href="icons/icon-180.png" />
+  <link rel="icon" type="image/png" href="icons/icon-192.png" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <header id="topbar" class="topbar">
+      <button id="topbar-left" class="topbar-btn" aria-label="Back" hidden>‹</button>
+      <h1 id="topbar-title">Tiny Tastes</h1>
+      <button id="topbar-right" class="topbar-btn" aria-label="Settings">⚙︎</button>
+    </header>
+
+    <main id="view" class="view"><!-- rendered by app.js --></main>
+
+    <nav id="tabbar" class="tabbar">
+      <button class="tab" data-tab="home">
+        <span class="tab-icon">🏠</span><span class="tab-label">Home</span>
+      </button>
+      <button class="tab" data-tab="foods">
+        <span class="tab-icon">🍽️</span><span class="tab-label">Foods</span>
+      </button>
+      <button class="tab" data-tab="timeline">
+        <span class="tab-icon">📅</span><span class="tab-label">Timeline</span>
+      </button>
+      <button class="tab" data-tab="learn">
+        <span class="tab-icon">📖</span><span class="tab-label">Learn</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="modal-root"></div>
+
+  <script src="app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
