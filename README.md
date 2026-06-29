@@ -1,9 +1,24 @@
 # Tiny Tastes — Baby Allergen Tracker 🥄
 
 A simple, private app for introducing common food allergens to your baby and
-keeping a record of how each one goes. Built as an **installable iPhone app**
-(Progressive Web App) — add it to your Home Screen and it behaves like a native
-app, works offline, and keeps all data **on your device**.
+keeping a record of how each one goes.
+
+There are **two implementations** in this repo:
+
+| Version | Where | Best for |
+| --- | --- | --- |
+| **Native iOS app** (SwiftUI) | [`ios/`](ios/) | A true native iPhone app — open in Xcode, Run on your device. See [`ios/README.md`](ios/README.md). |
+| **Web app / PWA** | repo root | Add-to-Home-Screen web version, no Mac needed. Details below. |
+
+If you want the FamHub-style native app on your phone, use the **`ios/`** project.
+
+---
+
+## Web app / PWA
+
+The web version is an **installable iPhone app** (Progressive Web App) — add it to
+your Home Screen and it behaves like a native app, works offline, and keeps all
+data **on your device**.
 
 > ⚠️ **Not medical advice.** Tiny Tastes is a personal tracking tool. Always
 > talk with your pediatrician or allergist before introducing allergens —
