@@ -10,6 +10,10 @@ final class AppStore {
         didSet { save() }
     }
 
+    /// Serial queue so frequent edits (e.g. typing in a notes field) don't
+    /// re-encode and write the whole document on the main thread.
+    private let saveQueue = DispatchQueue(label: "com.tinytastes.save", qos: .utility)
+
     init() {
         self.data = AppStore.loadFromDisk() ?? .empty
     }
@@ -27,8 +31,11 @@ final class AppStore {
     }
 
     private func save() {
-        guard let encoded = try? JSONEncoder().encode(data) else { return }
-        try? encoded.write(to: AppStore.fileURL, options: .atomic)
+        let snapshot = data // value-type copy is safe to encode off-thread
+        saveQueue.async {
+            guard let encoded = try? JSONEncoder().encode(snapshot) else { return }
+            try? encoded.write(to: AppStore.fileURL, options: .atomic)
+        }
     }
 
     // MARK: Setup
@@ -152,8 +159,9 @@ final class AppStore {
         let needsStop = url.startAccessingSecurityScopedResource()
         defer { if needsStop { url.stopAccessingSecurityScopedResource() } }
         guard let raw = try? Data(contentsOf: url),
-              let decoded = try? JSONDecoder().decode(AppData.self, from: raw) else {
-            return false
+              let decoded = try? JSONDecoder().decode(AppData.self, from: raw),
+              !decoded.allergens.isEmpty || decoded.child != nil else {
+            return false // unreadable, or not a recognizable Tiny Tastes backup
         }
         data = decoded
         return true

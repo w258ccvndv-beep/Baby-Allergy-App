@@ -92,11 +92,35 @@ struct Child: Codable, Hashable {
 // MARK: - Root persisted document
 
 struct AppData: Codable {
+    var schemaVersion: Int
     var child: Child?
     var allergens: [Allergen]
     var seenDisclaimer: Bool
 
+    static let currentSchemaVersion = 1
     static let empty = AppData(child: nil, allergens: [], seenDisclaimer: false)
+
+    init(schemaVersion: Int = AppData.currentSchemaVersion,
+         child: Child?, allergens: [Allergen], seenDisclaimer: Bool) {
+        self.schemaVersion = schemaVersion
+        self.child = child
+        self.allergens = allergens
+        self.seenDisclaimer = seenDisclaimer
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, child, allergens, seenDisclaimer
+    }
+
+    // Tolerant decoding so older/partial documents (missing keys) load with
+    // sensible defaults instead of throwing — the basis for future migrations.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.schemaVersion = (try? c.decode(Int.self, forKey: .schemaVersion)) ?? 1
+        self.child = try? c.decode(Child.self, forKey: .child)
+        self.allergens = (try? c.decode([Allergen].self, forKey: .allergens)) ?? []
+        self.seenDisclaimer = (try? c.decode(Bool.self, forKey: .seenDisclaimer)) ?? false
+    }
 }
 
 // MARK: - Derived view models

@@ -7,6 +7,9 @@
   'use strict';
 
   const STORE_KEY = 'tinyTastes.v1';
+  const SCHEMA_VERSION = 1;
+  const VALID_STATUSES = ['not_started', 'in_progress', 'established', 'reaction', 'avoiding'];
+  const VALID_REACTIONS = ['none', 'mild', 'moderate', 'severe'];
 
   /* ---- Default allergen catalogue (the "Big 9" + common extras) --------- */
   const DEFAULT_ALLERGENS = [
@@ -50,14 +53,55 @@
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return migrate(JSON.parse(raw));
     } catch (e) {}
     return null; // triggers onboarding
   }
 
+  /* Validate + normalize a persisted/imported document into the current shape.
+   * Returns null if the input can't be recognized as Tiny Tastes data so the
+   * app falls back to onboarding instead of crashing on bad/old/foreign files. */
+  function migrate(data) {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.allergens)) return null;
+    // self-contained id generator (uid() may be in its TDZ during initial load)
+    const rid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+    const str = (v, d) => (typeof v === 'string' ? v : d);
+
+    const child = (data.child && typeof data.child === 'object') ? data.child : {};
+    const allergens = data.allergens
+      .filter(a => a && typeof a === 'object')
+      .map(a => ({
+        id: str(a.id, rid()),
+        name: str(a.name, 'Food'),
+        emoji: str(a.emoji, '🍴'),
+        category: str(a.category, str(a.name, '')),
+        ideas: str(a.ideas, ''),
+        status: VALID_STATUSES.includes(a.status) ? a.status : 'not_started',
+        notes: str(a.notes, ''),
+        exposures: Array.isArray(a.exposures)
+          ? a.exposures.filter(e => e && typeof e === 'object').map(e => ({
+              id: str(e.id, rid()),
+              date: str(e.date, new Date().toISOString()),
+              amount: str(e.amount, ''),
+              reaction: VALID_REACTIONS.includes(e.reaction) ? e.reaction : 'none',
+              symptoms: Array.isArray(e.symptoms) ? e.symptoms.filter(s => typeof s === 'string') : [],
+              notes: str(e.notes, ''),
+            }))
+          : [],
+      }));
+
+    return {
+      version: SCHEMA_VERSION,
+      child: { name: str(child.name, '').trim() || 'Baby', birthdate: str(child.birthdate, '') },
+      allergens,
+      seenDisclaimer: !!data.seenDisclaimer,
+      createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+    };
+  }
+
   function seedState(child) {
     return {
-      version: 1,
+      version: SCHEMA_VERSION,
       child: child,
       allergens: DEFAULT_ALLERGENS.map((a, i) => ({
         id: 'a' + i + '_' + Date.now(),
@@ -167,6 +211,23 @@
   function setTitle(t) { titleEl.textContent = t; }
 
   function render() {
+    try {
+      renderInner();
+    } catch (err) {
+      // Never leave the user on a blank screen — offer a recovery path.
+      view.innerHTML = '';
+      view.appendChild(el(`<div class="empty"><div class="big">⚠️</div><p>Something went wrong displaying your data.<br>Your saved data is untouched.</p></div>`));
+      const reset = el(`<button class="btn danger center-cta">Reset app</button>`);
+      reset.onclick = () => {
+        if (confirm('Erase all data and start over? This cannot be undone.')) {
+          localStorage.removeItem(STORE_KEY); state = null; detailId = null; render();
+        }
+      };
+      view.appendChild(reset);
+    }
+  }
+
+  function renderInner() {
     if (!state) return renderOnboarding();
     if (!state.seenDisclaimer) return renderDisclaimerGate();
 
@@ -336,7 +397,7 @@
       : 'Not introduced yet';
     const row = el(`
       <button class="row" data-food="${a.id}">
-        <span class="emoji">${a.emoji}</span>
+        <span class="emoji">${esc(a.emoji)}</span>
         <span class="row-main">
           <div class="row-title">${esc(a.name)}</div>
           <div class="row-sub">${esc(sub)}</div>
@@ -382,7 +443,7 @@
 
     c.appendChild(el(`
       <div style="text-align:center;margin:14px 0 8px;">
-        <div style="font-size:56px;">${a.emoji}</div>
+        <div style="font-size:56px;">${esc(a.emoji)}</div>
         <h1 class="large-title" style="margin:6px 0 8px;">${esc(a.name)}</h1>
         <div>${statusBadge(a)}</div>
       </div>
@@ -492,7 +553,7 @@
       const rx = REACTIONS.find(r => r.key === e.reaction) || REACTIONS[0];
       const row = el(`
         <button class="row" >
-          <span class="emoji">${e.allergen.emoji}</span>
+          <span class="emoji">${esc(e.allergen.emoji)}</span>
           <span class="row-main">
             <div class="row-title">${esc(e.allergen.name)}</div>
             <div class="row-sub">${fmtTime(e.date)} · <span style="color:${rx.color}">${esc(rx.label)}</span>${e.amount ? ' · ' + esc(e.amount) : ''}</div>
@@ -687,8 +748,8 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const data = JSON.parse(reader.result);
-          if (!data || !Array.isArray(data.allergens)) throw new Error('bad file');
+          const data = migrate(JSON.parse(reader.result));
+          if (!data) throw new Error('bad file');
           state = data; save(); closeSheet(); render();
         } catch (e) { alert('Sorry, that file could not be read.'); }
       };
