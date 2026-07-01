@@ -4,6 +4,7 @@ struct HomeView: View {
     @Environment(AppStore.self) private var store
     @State private var showLog = false
     @State private var showSettings = false
+    @State private var showCaregiver = false
 
     private var child: Child { store.data.child ?? Child(name: "Baby", birthdate: nil) }
 
@@ -56,6 +57,15 @@ struct HomeView: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
 
+                    Button {
+                        showCaregiver = true
+                    } label: {
+                        Label("Safe foods for caregivers", systemImage: "teddybear.fill")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+
                     if !store.reactionFoods.isEmpty {
                         sectionHeader("Needs attention")
                         foodList(store.reactionFoods)
@@ -85,6 +95,7 @@ struct HomeView: View {
             }
             .sheet(isPresented: $showLog) { LogTasteView(preselected: nil) }
             .sheet(isPresented: $showSettings) { SettingsView() }
+            .sheet(isPresented: $showCaregiver) { CaregiverListView() }
         }
     }
 

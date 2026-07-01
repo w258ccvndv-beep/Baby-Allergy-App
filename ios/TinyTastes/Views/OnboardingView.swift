@@ -25,7 +25,7 @@ struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Baby's name (or nickname)")
                                 .font(.caption).foregroundStyle(.secondary)
-                            TextField("e.g. Olive", text: $name)
+                            TextField("e.g. Leo", text: $name)
                                 .textInputAutocapitalization(.words)
                                 .padding(12)
                                 .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12))

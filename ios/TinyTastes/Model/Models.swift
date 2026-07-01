@@ -70,6 +70,16 @@ struct Allergen: Identifiable, Codable, Hashable {
     var id: UUID = UUID()
     var name: String
     var emoji: String
+    var category: String = ""        // spreadsheet grouping, e.g. "Dairy"
+    var allergenClass: String = ""   // e.g. "Cow's Milk", "Rare Allergen"
+    var isFPIES: Bool = false        // known FPIES trigger per the sheet
+    var isCalcium: Bool = false
+    var isIron: Bool = false
+    var isSuperfood: Bool = false
+    var isFFF: Bool = false
+    var liked: Bool = false
+    var disliked: Bool = false
+    var sheetTries: Int = 0          // 2nd/3rd/4th tries checked off in the sheet
     var ideas: String = ""
     var status: AllergenStatus = .notStarted
     var notes: String = ""
@@ -80,6 +90,44 @@ struct Allergen: Identifiable, Codable, Hashable {
     }
 
     var lastExposure: Exposure? { sortedExposures.first }
+
+    /// Everything counted: dated logs plus tries checked off in the sheet.
+    var totalTries: Int { exposures.count + sheetTries }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, emoji, category, allergenClass, isFPIES, isCalcium,
+             isIron, isSuperfood, isFFF, liked, disliked, sheetTries,
+             ideas, status, notes, exposures
+    }
+
+    init(id: UUID = UUID(), name: String, emoji: String) {
+        self.id = id
+        self.name = name
+        self.emoji = emoji
+    }
+
+    // Tolerant decoding: documents saved before the spreadsheet fields
+    // existed must load with defaults instead of being dropped.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decode(UUID.self, forKey: .id)) ?? UUID()
+        self.name = (try? c.decode(String.self, forKey: .name)) ?? "Food"
+        self.emoji = (try? c.decode(String.self, forKey: .emoji)) ?? "🍴"
+        self.category = (try? c.decode(String.self, forKey: .category)) ?? ""
+        self.allergenClass = (try? c.decode(String.self, forKey: .allergenClass)) ?? ""
+        self.isFPIES = (try? c.decode(Bool.self, forKey: .isFPIES)) ?? false
+        self.isCalcium = (try? c.decode(Bool.self, forKey: .isCalcium)) ?? false
+        self.isIron = (try? c.decode(Bool.self, forKey: .isIron)) ?? false
+        self.isSuperfood = (try? c.decode(Bool.self, forKey: .isSuperfood)) ?? false
+        self.isFFF = (try? c.decode(Bool.self, forKey: .isFFF)) ?? false
+        self.liked = (try? c.decode(Bool.self, forKey: .liked)) ?? false
+        self.disliked = (try? c.decode(Bool.self, forKey: .disliked)) ?? false
+        self.sheetTries = (try? c.decode(Int.self, forKey: .sheetTries)) ?? 0
+        self.ideas = (try? c.decode(String.self, forKey: .ideas)) ?? ""
+        self.status = (try? c.decode(AllergenStatus.self, forKey: .status)) ?? .notStarted
+        self.notes = (try? c.decode(String.self, forKey: .notes)) ?? ""
+        self.exposures = (try? c.decode([Exposure].self, forKey: .exposures)) ?? []
+    }
 }
 
 // MARK: - Child

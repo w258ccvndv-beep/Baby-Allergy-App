@@ -3,20 +3,49 @@ import SwiftUI
 struct FoodsView: View {
     @Environment(AppStore.self) private var store
     @State private var showAddFood = false
+    @State private var searchText = ""
 
-    private var sortedFoods: [Allergen] {
-        store.data.allergens.sorted { $0.status.sortRank < $1.status.sortRank }
+    /// A named group of foods for one category section.
+    private struct CategoryGroup: Identifiable {
+        let name: String
+        let foods: [Allergen]
+        var id: String { name }
+    }
+
+    private var groups: [CategoryGroup] {
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let foods = store.data.allergens.filter {
+            q.isEmpty || $0.name.lowercased().contains(q) || $0.allergenClass.lowercased().contains(q)
+        }
+        let byCat = Dictionary(grouping: foods) { (a: Allergen) -> String in
+            a.category.isEmpty ? "Other" : a.category
+        }
+        func rank(_ c: String) -> Int {
+            Catalog.categoryOrder.firstIndex(of: c) ?? Catalog.categoryOrder.count
+        }
+        return byCat.keys
+            .sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0 < $1 }
+            .map { cat in
+                CategoryGroup(
+                    name: cat,
+                    foods: byCat[cat]!.sorted {
+                        $0.status.sortRank != $1.status.sortRank
+                            ? $0.status.sortRank < $1.status.sortRank
+                            : $0.name < $1.name
+                    }
+                )
+            }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(sortedFoods) { a in
-                        NavigationLink(value: a) { FoodRow(allergen: a) }
+                ForEach(groups) { group in
+                    Section(group.name) {
+                        ForEach(group.foods) { a in
+                            NavigationLink(value: a) { FoodRow(allergen: a) }
+                        }
                     }
-                } footer: {
-                    Text("Tap a food to log a taste or see its history.")
                 }
 
                 Section {
@@ -25,8 +54,11 @@ struct FoodsView: View {
                     } label: {
                         Label("Add a custom food", systemImage: "plus")
                     }
+                } footer: {
+                    Text("Tap a food to log a taste or see its history.")
                 }
             }
+            .searchable(text: $searchText, prompt: "Search foods")
             .navigationTitle("Foods")
             .navigationDestination(for: Allergen.self) { a in
                 AllergenDetailView(allergenID: a.id)

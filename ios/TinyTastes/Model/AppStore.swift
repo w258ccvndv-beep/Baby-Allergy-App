@@ -15,7 +15,40 @@ final class AppStore {
     private let saveQueue = DispatchQueue(label: "com.tinytastes.save", qos: .utility)
 
     init() {
-        self.data = AppStore.loadFromDisk() ?? .empty
+        var loaded = AppStore.loadFromDisk() ?? .empty
+        let changed = AppStore.mergeCatalog(&loaded)
+        self.data = loaded            // didSet doesn't fire in init
+        if changed { save() }
+    }
+
+    /// Bring an existing install up to date with the First Foods catalog:
+    /// untouched default installs are replaced wholesale; installs with real
+    /// history keep it and gain the catalog foods they're missing.
+    @discardableResult
+    private static func mergeCatalog(_ data: inout AppData) -> Bool {
+        guard data.child != nil, !FoodCatalog.seeds.isEmpty else { return false }
+        let oldDefaults: Set<String> = ["Peanut", "Egg", "Cow’s Milk (Dairy)", "Tree Nuts",
+                                        "Soy", "Wheat", "Fish", "Shellfish", "Sesame"]
+        let untouched = !data.allergens.isEmpty && data.allergens.allSatisfy {
+            $0.exposures.isEmpty && $0.notes.isEmpty && $0.status == .notStarted
+                && oldDefaults.contains($0.name)
+        }
+        if untouched {
+            data.allergens = Catalog.defaultAllergens()
+            return true
+        }
+        // Old concept-level names map to their closest catalog food so we
+        // don't create near-duplicates like "Egg" + "Eggs".
+        let alias: [String: String] = ["egg": "eggs", "peanut": "peanut butter",
+                                       "cow’s milk (dairy)": "milk", "sesame": "sesame / tahini"]
+        var have = Set(data.allergens.map { alias[$0.name.lowercased()] ?? $0.name.lowercased() })
+        var changed = false
+        for seed in FoodCatalog.seeds where !have.contains(seed.name.lowercased()) {
+            data.allergens.append(Catalog.allergen(from: seed))
+            have.insert(seed.name.lowercased())
+            changed = true
+        }
+        return changed
     }
 
     // MARK: Persistence
@@ -85,6 +118,18 @@ final class AppStore {
         data.allergens[i].notes = notes
     }
 
+    func setLiked(_ liked: Bool, for id: Allergen.ID) {
+        guard let i = index(of: id) else { return }
+        data.allergens[i].liked = liked
+        if liked { data.allergens[i].disliked = false }
+    }
+
+    func setDisliked(_ disliked: Bool, for id: Allergen.ID) {
+        guard let i = index(of: id) else { return }
+        data.allergens[i].disliked = disliked
+        if disliked { data.allergens[i].liked = false }
+    }
+
     @discardableResult
     func addExposure(_ exposure: Exposure, to id: Allergen.ID) -> Allergen? {
         guard let i = index(of: id) else { return nil }
@@ -100,17 +145,18 @@ final class AppStore {
     }
 
     /// Derive a status from logged exposures (unless the parent is explicitly
-    /// "avoiding", which we leave alone).
+    /// "avoiding", which we leave alone). Tries checked off in the spreadsheet
+    /// count toward tolerance, and a tolerated food is never downgraded.
     private func recomputeStatus(at i: Int) {
-        guard data.allergens[i].status != .avoiding else { return }
-        let exposures = data.allergens[i].exposures
-        let hasReaction = exposures.contains { $0.reaction != .none }
-        let clean = exposures.filter { $0.reaction == .none }.count
+        let a = data.allergens[i]
+        guard a.status != .avoiding else { return }
+        let hasReaction = a.exposures.contains { $0.reaction != .none }
+        let clean = a.exposures.filter { $0.reaction == .none }.count + a.sheetTries
         if hasReaction {
             data.allergens[i].status = .reaction
-        } else if clean >= 3 {
+        } else if clean >= 3 || a.status == .tolerated {
             data.allergens[i].status = .tolerated
-        } else if !exposures.isEmpty {
+        } else if !a.exposures.isEmpty || a.sheetTries > 0 {
             data.allergens[i].status = .introducing
         } else {
             data.allergens[i].status = .notStarted
@@ -119,10 +165,20 @@ final class AppStore {
 
     // MARK: Derived data
 
-    var startedCount: Int { data.allergens.filter { !$0.exposures.isEmpty }.count }
+    var startedCount: Int { data.allergens.filter { $0.totalTries > 0 }.count }
+
+    /// Everything baby has tried without a reaction — the caregiver list.
+    var triedFoods: [Allergen] {
+        data.allergens
+            .filter { $0.status == .tolerated || $0.status == .introducing }
+            .sorted {
+                if $0.status != $1.status { return $0.status == .tolerated }
+                return $0.name < $1.name
+            }
+    }
     var toleratedCount: Int { data.allergens.filter { $0.status == .tolerated }.count }
     var reactionFoods: [Allergen] { data.allergens.filter { $0.status == .reaction } }
-    var notStartedFoods: [Allergen] { data.allergens.filter { $0.exposures.isEmpty } }
+    var notStartedFoods: [Allergen] { data.allergens.filter { $0.totalTries == 0 } }
 
     var allExposures: [ExposureEntry] {
         data.allergens

@@ -42,8 +42,8 @@ struct AllergenDetailView: View {
                         }
                     }
 
-                    Section("History") {
-                        if a.exposures.isEmpty {
+                    Section {
+                        if a.exposures.isEmpty && a.sheetTries == 0 {
                             Text("No tastes logged yet.").foregroundStyle(.secondary)
                         } else {
                             ForEach(a.sortedExposures) { e in
@@ -54,6 +54,24 @@ struct AllergenDetailView: View {
                                 for i in offsets { store.deleteExposure(sorted[i].id, from: a.id) }
                             }
                         }
+                    } header: {
+                        Text("History")
+                    } footer: {
+                        if a.sheetTries > 0 {
+                            Text("＋ \(a.sheetTries) more \(a.sheetTries == 1 ? "try" : "tries") checked off in the First Foods spreadsheet.")
+                        }
+                    }
+
+                    Section("Verdict") {
+                        HStack(spacing: 10) {
+                            verdictButton("👍 Liked", active: a.liked) {
+                                store.setLiked(!a.liked, for: a.id)
+                            }
+                            verdictButton("👎 Disliked", active: a.disliked) {
+                                store.setDisliked(!a.disliked, for: a.id)
+                            }
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     Section("Status") {
@@ -103,14 +121,85 @@ struct AllergenDetailView: View {
         }
     }
 
+    private func verdictButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(active ? Color.ttAccent : Color(.tertiarySystemFill),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(active ? Color.white : Color.primary)
+        }
+    }
+
     private func header(_ a: Allergen) -> some View {
         Section {
-            VStack(spacing: 8) {
+            VStack(spacing: 10) {
                 Text(a.emoji).font(.system(size: 56))
                 StatusBadge(status: a.status)
+                factTags(a)
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
+        }
+    }
+
+    /// Spreadsheet facts: allergen class, FPIES, nutrient highlights.
+    @ViewBuilder
+    private func factTags(_ a: Allergen) -> some View {
+        let tags = factTagList(a)
+        if !tags.isEmpty {
+            VStack(spacing: 6) {
+                FlowTags(tags: tags)
+                if a.isFPIES {
+                    Text("*FPIES: a delayed (2–4h) reaction with repeated vomiting. Ask your pediatrician.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
+
+    private func factTagList(_ a: Allergen) -> [(String, Color)] {
+        var tags: [(String, Color)] = []
+        if !a.allergenClass.isEmpty {
+            if a.allergenClass == "Rare Allergen" {
+                tags.append(("Rare allergen", .secondary))
+            } else {
+                tags.append(("⚠️ \(a.allergenClass)", .ttRed))
+            }
+        }
+        if a.isFPIES { tags.append(("FPIES trigger*", .ttAmber)) }
+        if a.isCalcium { tags.append(("Calcium", .ttGreen)) }
+        if a.isIron { tags.append(("Iron", .ttGreen)) }
+        if a.isSuperfood { tags.append(("Superfood", .ttGreen)) }
+        if a.isFFF { tags.append(("FFF", .ttBlue)) }
+        return tags
+    }
+}
+
+/// A centered, wrapping row of small capsule tags.
+struct FlowTags: View {
+    let tags: [(String, Color)]
+
+    var body: some View {
+        // simple wrapping layout: chunk tags into rows of up to 3
+        let rows = stride(from: 0, to: tags.count, by: 3).map { Array(tags[$0..<min($0 + 3, tags.count)]) }
+        VStack(spacing: 6) {
+            ForEach(0..<rows.count, id: \.self) { r in
+                HStack(spacing: 6) {
+                    ForEach(0..<rows[r].count, id: \.self) { i in
+                        Text(rows[r][i].0)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(rows[r][i].1.opacity(0.15), in: Capsule())
+                            .foregroundStyle(rows[r][i].1)
+                    }
+                }
+            }
         }
     }
 }

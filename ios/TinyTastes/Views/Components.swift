@@ -79,9 +79,13 @@ struct FoodRow: View {
     let allergen: Allergen
 
     private var subtitle: String {
+        let mark = allergen.liked ? " · 👍" : (allergen.disliked ? " · 👎" : "")
+        let n = allergen.totalTries
         if let last = allergen.lastExposure {
-            let n = allergen.exposures.count
-            return "\(n) time\(n == 1 ? "" : "s") · last \(last.date.relativeDayLabel)"
+            return "\(n) \(n == 1 ? "try" : "tries") · last \(last.date.relativeDayLabel)\(mark)"
+        }
+        if n > 0 {
+            return "\(n) \(n == 1 ? "try" : "tries")\(mark)"
         }
         return "Not introduced yet"
     }
