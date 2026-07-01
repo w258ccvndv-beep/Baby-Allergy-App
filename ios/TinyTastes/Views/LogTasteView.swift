@@ -119,6 +119,7 @@ struct LogTasteView: View {
             WatchReminder.scheduleWatch(foodName: food.name, foodID: food.uuid,
                                         babyName: profiles.first?.name, at: date)
         }
+        SnapshotUpdater.update(context: context)
         dismiss()
     }
 }

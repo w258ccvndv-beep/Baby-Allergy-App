@@ -75,5 +75,6 @@ struct OnboardingView: View {
             Bootstrap.seedFoods(context: context)
         }
         try? context.save()
+        SnapshotUpdater.update(context: context)
     }
 }

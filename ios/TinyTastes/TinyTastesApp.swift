@@ -25,11 +25,19 @@ struct TinyTastesApp: App {
         Bootstrap.run(context: ModelContext(container))
     }
 
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .tint(.ttAccent)
         }
         .modelContainer(container)
+        .onChange(of: scenePhase) { _, phase in
+            // Catch any edits made this session so the widget stays current.
+            if phase == .background || phase == .inactive {
+                SnapshotUpdater.update(context: container.mainContext)
+            }
+        }
     }
 }
