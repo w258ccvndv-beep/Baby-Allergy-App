@@ -17,13 +17,18 @@ enum SnapshotUpdater {
         snap.started = foods.filter { $0.totalTries > 0 }.count
 
         let now = Date()
-        snap.watch = foods.flatMap { f in
-            (f.tastes ?? []).compactMap { t -> WidgetSnapshot.WatchItem? in
-                let end = t.date.addingTimeInterval(2 * 3600)
-                guard t.reaction == .none, t.date <= now, end > now else { return nil }
-                return WidgetSnapshot.WatchItem(foodName: f.name, emoji: f.emoji, endDate: end)
+        var watch: [WidgetSnapshot.WatchItem] = []
+        for f in foods {
+            let tastes: [Taste] = f.tastes ?? []
+            for t in tastes where t.reaction == .none {
+                let end: Date = t.date.addingTimeInterval(2 * 3600)
+                if t.date <= now && end > now {
+                    watch.append(WidgetSnapshot.WatchItem(foodName: f.name, emoji: f.emoji, endDate: end))
+                }
             }
-        }.sorted { $0.endDate < $1.endDate }
+        }
+        watch.sort { $0.endDate < $1.endDate }
+        snap.watch = watch
 
         snap.nextUp = foods
             .filter { $0.totalTries == 0 }
