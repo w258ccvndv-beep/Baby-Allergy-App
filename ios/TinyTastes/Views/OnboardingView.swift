@@ -1,7 +1,8 @@
 import SwiftUI
+import SwiftData
 
 struct OnboardingView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(\.modelContext) private var context
     @State private var name = ""
     @State private var hasBirthdate = false
     @State private var birthdate = Calendar.current.date(byAdding: .month, value: -5, to: Date()) ?? Date()
@@ -40,7 +41,7 @@ struct OnboardingView: View {
                         }
 
                         Button {
-                            store.startFresh(name: name, birthdate: hasBirthdate ? birthdate : nil)
+                            start()
                         } label: {
                             Text("Get started")
                                 .frame(maxWidth: .infinity)
@@ -60,5 +61,19 @@ struct OnboardingView: View {
             }
             .background(Color(.systemGroupedBackground))
         }
+    }
+
+    private func start() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let p = Profile()
+        p.name = trimmed.isEmpty ? "Baby" : trimmed
+        p.birthdate = hasBirthdate ? birthdate : nil
+        context.insert(p)
+        // seed only if foods didn't already arrive (e.g. via iCloud sync)
+        let count = (try? context.fetchCount(FetchDescriptor<FoodItem>())) ?? 0
+        if count == 0 {
+            Bootstrap.seedFoods(context: context)
+        }
+        try? context.save()
     }
 }
