@@ -1,10 +1,11 @@
 /* Tiny Tastes service worker — offline-first caching. */
-const CACHE = 'tiny-tastes-v2';
+const CACHE = 'tiny-tastes-v3';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
+  './catalog.js',
   './manifest.webmanifest',
   './icons/icon-180.png',
   './icons/icon-192.png',

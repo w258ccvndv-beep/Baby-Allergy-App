@@ -53,9 +53,58 @@
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (raw) return migrate(JSON.parse(raw));
+      if (raw) return mergeCatalog(migrate(JSON.parse(raw)));
     } catch (e) {}
     return null; // triggers onboarding
+  }
+
+  /* Build a food record from a catalog entry (First Foods spreadsheet). */
+  function foodFromCatalog(f) {
+    const a = {
+      id: uid(),
+      name: f.name, emoji: f.emoji || '🍴',
+      category: f.category || '', allergen: f.allergen || '',
+      fpies: !!f.fpies, calcium: !!f.calcium, iron: !!f.iron,
+      superfood: !!f.superfood, fff: !!f.fff,
+      liked: !!f.liked, disliked: !!f.disliked,
+      sheetTries: typeof f.sheetTries === 'number' ? f.sheetTries : 0,
+      ideas: f.ideas || '',
+      status: VALID_STATUSES.includes(f.status) ? f.status : 'not_started',
+      notes: '',
+      exposures: [],
+    };
+    if (f.introDate) {
+      a.exposures.push({
+        id: uid(),
+        date: new Date(f.introDate + 'T12:00:00').toISOString(),
+        amount: '', reaction: 'none', symptoms: [],
+        notes: 'First taste — imported from the First Foods spreadsheet',
+      });
+    }
+    return a;
+  }
+
+  /* Bring an existing install up to date with the spreadsheet catalog:
+   * untouched default installs are replaced wholesale; anything with real
+   * history keeps its data and gains the catalog foods it's missing. */
+  function mergeCatalog(data) {
+    if (!data || typeof FOOD_CATALOG === 'undefined' || !Array.isArray(FOOD_CATALOG) || !FOOD_CATALOG.length) return data;
+    const oldDefaults = new Set(DEFAULT_ALLERGENS.map(d => d.name));
+    const untouched = data.allergens.length > 0 &&
+      data.allergens.every(a => a.exposures.length === 0 && !a.notes &&
+        a.status === 'not_started' && oldDefaults.has(a.name));
+    if (untouched && data.allergens.length <= DEFAULT_ALLERGENS.length) {
+      data.allergens = FOOD_CATALOG.map(foodFromCatalog);
+      return data;
+    }
+    // Old concept-level names map to their closest catalog food so we don't
+    // create near-duplicates like "Egg" + "Eggs".
+    const ALIAS = { 'egg': 'eggs', 'peanut': 'peanut butter', 'cow’s milk (dairy)': 'milk', 'sesame': 'sesame / tahini' };
+    const have = new Set(data.allergens.map(a => ALIAS[a.name.toLowerCase()] || a.name.toLowerCase()));
+    FOOD_CATALOG.forEach(f => {
+      if (!have.has(f.name.toLowerCase())) data.allergens.push(foodFromCatalog(f));
+    });
+    return data;
   }
 
   /* Validate + normalize a persisted/imported document into the current shape.
@@ -75,6 +124,11 @@
         name: str(a.name, 'Food'),
         emoji: str(a.emoji, '🍴'),
         category: str(a.category, str(a.name, '')),
+        allergen: str(a.allergen, ''),
+        fpies: !!a.fpies, calcium: !!a.calcium, iron: !!a.iron,
+        superfood: !!a.superfood, fff: !!a.fff,
+        liked: !!a.liked, disliked: !!a.disliked,
+        sheetTries: typeof a.sheetTries === 'number' ? a.sheetTries : 0,
         ideas: str(a.ideas, ''),
         status: VALID_STATUSES.includes(a.status) ? a.status : 'not_started',
         notes: str(a.notes, ''),
@@ -100,16 +154,13 @@
   }
 
   function seedState(child) {
+    const source = (typeof FOOD_CATALOG !== 'undefined' && Array.isArray(FOOD_CATALOG) && FOOD_CATALOG.length)
+      ? FOOD_CATALOG
+      : DEFAULT_ALLERGENS.map(d => Object.assign({ allergen: d.category }, d));
     return {
       version: SCHEMA_VERSION,
       child: child,
-      allergens: DEFAULT_ALLERGENS.map((a, i) => ({
-        id: 'a' + i + '_' + Date.now(),
-        name: a.name, emoji: a.emoji, category: a.category, ideas: a.ideas,
-        status: 'not_started',
-        notes: '',
-        exposures: [],
-      })),
+      allergens: source.map(foodFromCatalog),
       seenDisclaimer: false,
       createdAt: Date.now(),
     };
@@ -129,7 +180,8 @@
     return t.content.childNodes.length === 1 ? t.content.firstChild : t.content;
   };
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const uid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+  // function declaration (hoisted) — called from load()/mergeCatalog() at init
+  function uid() { return Math.random().toString(36).slice(2) + Date.now().toString(36); }
 
   function ageString(birthdate) {
     if (!birthdate) return '';
@@ -193,10 +245,11 @@
   function recomputeStatus(a) {
     if (a.status === 'avoiding') return; // user override stays
     const hasReaction = a.exposures.some(e => e.reaction && e.reaction !== 'none');
-    const clean = a.exposures.filter(e => e.reaction === 'none').length;
+    // Tries checked off in the spreadsheet count toward tolerance too.
+    const clean = a.exposures.filter(e => e.reaction === 'none').length + (a.sheetTries || 0);
     if (hasReaction) a.status = 'reaction';
-    else if (clean >= 3) a.status = 'established';
-    else if (a.exposures.length > 0) a.status = 'in_progress';
+    else if (clean >= 3 || a.status === 'established') a.status = 'established';
+    else if (a.exposures.length > 0 || (a.sheetTries || 0) > 0) a.status = 'in_progress';
     else a.status = 'not_started';
   }
 
@@ -260,7 +313,7 @@
         <div class="card">
           <div class="field">
             <label>Baby's name (or nickname)</label>
-            <input id="ob-name" type="text" placeholder="e.g. Olive" autocomplete="off" />
+            <input id="ob-name" type="text" placeholder="e.g. Leo" autocomplete="off" />
           </div>
           <div class="field">
             <label>Date of birth (optional)</label>
@@ -365,6 +418,7 @@
     c.appendChild(hero);
 
     c.appendChild(el(`<button class="btn" id="home-log">＋ Log a food</button>`));
+    c.appendChild(el(`<button class="btn secondary" id="home-caregiver" style="margin-top:10px;">🧸 Safe foods for caregivers</button>`));
 
     if (reacted.length) {
       c.appendChild(el(`<div class="section-title">Needs attention</div>`));
@@ -384,7 +438,63 @@
     view.appendChild(c);
 
     $('#home-log').onclick = () => openLogSheet(null);
+    $('#home-caregiver').onclick = openCaregiverSheet;
     bindFoodRows(c);
+  }
+
+  /* ------------------- Caregiver "safe foods" list ---------------------- */
+  // Mirrors the spreadsheet's "Tried List for Caregivers" sheet: everything
+  // baby has tried without a reaction, with likes and first-try dates.
+  function triedFoods() {
+    return state.allergens
+      .filter(a => (a.status === 'established' || a.status === 'in_progress'))
+      .sort((a, b) => (a.status === b.status ? a.name.localeCompare(b.name) : (a.status === 'established' ? -1 : 1)));
+  }
+
+  function openCaregiverSheet() {
+    const foods = triedFoods();
+    const body = el('<div></div>');
+    body.appendChild(el(`<p class="hint" style="margin:0 0 12px;">Foods ${esc(state.child.name)} has tried with no reaction — handy for daycare, grandparents, and sitters.</p>`));
+    if (!foods.length) {
+      body.appendChild(el(`<div class="empty"><div class="big">🧸</div><p>Nothing tried yet — foods will appear here once introduced.</p></div>`));
+    } else {
+      const list = el('<div class="list" style="margin-bottom:14px;"></div>');
+      foods.forEach(a => {
+        const first = a.exposures.length
+          ? a.exposures.reduce((m, e) => new Date(e.date) < new Date(m.date) ? e : m) : null;
+        const mark = a.liked ? '👍 likes it' : (a.disliked ? '👎 not a fan' : '');
+        const safe = a.status === 'established' ? '✅ safe' : '🟡 introducing';
+        list.appendChild(el(`
+          <div class="row" style="cursor:default;">
+            <span class="emoji">${esc(a.emoji)}</span>
+            <span class="row-main">
+              <div class="row-title">${esc(a.name)}</div>
+              <div class="row-sub">${safe}${first ? ' · since ' + fmtDate(first.date) : ''}${mark ? ' · ' + mark : ''}</div>
+            </span>
+          </div>`));
+      });
+      body.appendChild(list);
+
+      const shareBtn = el(`<button class="btn">📤 Share this list</button>`);
+      body.appendChild(shareBtn);
+      shareBtn.onclick = () => {
+        const lines = foods.map(a => {
+          const bits = [a.status === 'established' ? '✅' : '🟡', a.name];
+          if (a.liked) bits.push('(likes it)');
+          if (a.disliked) bits.push('(not a fan)');
+          return bits.join(' ');
+        });
+        const text = `Safe foods for ${state.child.name}\n${lines.join('\n')}\n\n(✅ tolerated · 🟡 still introducing — no reactions so far)`;
+        if (navigator.share) {
+          navigator.share({ title: `Safe foods for ${state.child.name}`, text }).catch(() => {});
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => alert('Copied to clipboard!'), () => alert(text));
+        } else {
+          alert(text);
+        }
+      };
+    }
+    openSheet(`Safe foods for ${state.child.name}`, body);
   }
 
   /* ------------------------------- Foods -------------------------------- */
@@ -392,9 +502,11 @@
 
   function foodRow(a) {
     const last = a.exposures[0] ? a.exposures.reduce((m, e) => new Date(e.date) > new Date(m.date) ? e : m) : null;
+    const tries = a.exposures.length + (a.sheetTries || 0);
+    const likeMark = a.liked ? ' · 👍' : (a.disliked ? ' · 👎' : '');
     const sub = a.exposures.length
-      ? `${a.exposures.length} ${a.exposures.length === 1 ? 'time' : 'times'} · last ${relativeDay(last.date)}`
-      : 'Not introduced yet';
+      ? `${tries} ${tries === 1 ? 'try' : 'tries'} · last ${relativeDay(last.date)}${likeMark}`
+      : (a.sheetTries ? `${a.sheetTries} ${a.sheetTries === 1 ? 'try' : 'tries'}${likeMark}` : 'Not introduced yet');
     const row = el(`
       <button class="row" data-food="${a.id}">
         <span class="emoji">${esc(a.emoji)}</span>
@@ -415,21 +527,51 @@
     });
   }
 
+  const CATEGORY_ORDER = ['Dairy', 'Fish', 'Fruits', 'Grains', 'Legumes', 'Meat', 'Nuts & Seeds', 'Special', 'Vegetables / Herbs'];
+
   function renderFoods() {
     setTitle('Foods');
     view.innerHTML = '';
     const c = el('<div></div>');
     c.appendChild(el(`<h1 class="large-title">Foods</h1><p class="subtitle">Tap a food to log a taste or see its history.</p>`));
+    c.appendChild(el(`<div class="field"><input id="food-search" type="search" placeholder="🔍 Search foods…" autocomplete="off" /></div>`));
 
-    const order = { reaction: 0, in_progress: 1, not_started: 2, established: 3, avoiding: 4 };
-    const sorted = state.allergens.slice().sort((a, b) => (order[a.status] - order[b.status]));
-    const list = el('<div class="list"></div>');
-    sorted.forEach(a => list.appendChild(foodRow(a)));
-    c.appendChild(list);
-
+    const listWrap = el('<div id="food-groups"></div>');
+    c.appendChild(listWrap);
     c.appendChild(el(`<button class="btn secondary center-cta" id="add-custom">＋ Add a custom food</button>`));
     view.appendChild(c);
-    bindFoodRows(c);
+
+    const order = { reaction: 0, in_progress: 1, not_started: 2, established: 3, avoiding: 4 };
+    function drawGroups(filter) {
+      listWrap.innerHTML = '';
+      const q = (filter || '').trim().toLowerCase();
+      const foods = state.allergens.filter(a => !q || a.name.toLowerCase().includes(q) || (a.allergen || '').toLowerCase().includes(q));
+      if (!foods.length) {
+        listWrap.appendChild(el(`<div class="empty"><p>No foods match “${esc(filter)}”.</p></div>`));
+        return;
+      }
+      const byCat = new Map();
+      foods.forEach(a => {
+        const cat = a.category && CATEGORY_ORDER.includes(a.category) ? a.category : (a.category || 'Other');
+        if (!byCat.has(cat)) byCat.set(cat, []);
+        byCat.get(cat).push(a);
+      });
+      const cats = [...byCat.keys()].sort((x, y) => {
+        const ix = CATEGORY_ORDER.indexOf(x), iy = CATEGORY_ORDER.indexOf(y);
+        return (ix < 0 ? 99 : ix) - (iy < 0 ? 99 : iy) || x.localeCompare(y);
+      });
+      cats.forEach(cat => {
+        listWrap.appendChild(el(`<div class="section-title">${esc(cat)}</div>`));
+        const list = el('<div class="list"></div>');
+        byCat.get(cat)
+          .sort((a, b) => (order[a.status] - order[b.status]) || a.name.localeCompare(b.name))
+          .forEach(a => list.appendChild(foodRow(a)));
+        listWrap.appendChild(list);
+        bindFoodRows(list);
+      });
+    }
+    drawGroups('');
+    $('#food-search').oninput = (ev) => drawGroups(ev.target.value);
     $('#add-custom').onclick = openAddFoodSheet;
   }
 
@@ -449,6 +591,20 @@
       </div>
     `));
 
+    // spreadsheet facts: allergen class, FPIES, nutrients
+    const tags = [];
+    if (a.allergen && a.allergen !== 'Rare Allergen') tags.push(`<span class="badge reaction">⚠️ ${esc(a.allergen)}</span>`);
+    else if (a.allergen === 'Rare Allergen') tags.push(`<span class="badge not_started">Rare allergen</span>`);
+    if (a.fpies) tags.push(`<span class="badge avoiding">FPIES trigger*</span>`);
+    if (a.calcium) tags.push(`<span class="badge established">Calcium</span>`);
+    if (a.iron) tags.push(`<span class="badge established">Iron</span>`);
+    if (a.superfood) tags.push(`<span class="badge established">Superfood</span>`);
+    if (a.fff) tags.push(`<span class="badge in_progress">FFF</span>`);
+    if (tags.length) {
+      c.appendChild(el(`<div style="display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-bottom:14px;">${tags.join('')}</div>`));
+      if (a.fpies) c.appendChild(el(`<p class="hint" style="text-align:center;">*Food Protein-Induced Enterocolitis Syndrome — a delayed (2–4h) reaction with repeated vomiting. Ask your pediatrician.</p>`));
+    }
+
     if (a.status === 'reaction') {
       c.appendChild(el(`<div class="banner danger"><strong>A reaction was logged.</strong>Hold off on this food and check with your pediatrician or allergist before trying again.</div>`));
     }
@@ -460,6 +616,9 @@
     }
 
     c.appendChild(el(`<div class="section-title">History</div>`));
+    if (a.sheetTries) {
+      c.appendChild(el(`<p class="hint" style="margin-bottom:8px;">＋ ${a.sheetTries} more ${a.sheetTries === 1 ? 'try' : 'tries'} checked off in the First Foods spreadsheet.</p>`));
+    }
     if (!a.exposures.length) {
       c.appendChild(el(`<div class="card"><p style="margin:0;color:var(--text-2)">No tastes logged yet.</p></div>`));
     } else {
@@ -494,6 +653,13 @@
       seg.appendChild(b);
     });
     manage.appendChild(seg);
+    // liked / disliked
+    manage.appendChild(el(`<div class="field" style="margin-top:14px;"><label>Verdict</label></div>`));
+    const verdict = el(`<div class="btn-row">
+      <button class="chip ${a.liked ? 'active' : ''}" id="d-liked" style="flex:1;">👍 Liked</button>
+      <button class="chip ${a.disliked ? 'active' : ''}" id="d-disliked" style="flex:1;">👎 Disliked</button>
+    </div>`);
+    manage.appendChild(verdict);
     manage.appendChild(el(`<div class="field" style="margin-top:14px;"><label>Notes</label><textarea id="d-notes" placeholder="Anything you want to remember…">${esc(a.notes||'')}</textarea></div>`));
     const delBtn = el(`<button class="btn danger" id="d-del">Delete this food</button>`);
     manage.appendChild(delBtn);
@@ -502,6 +668,8 @@
     view.appendChild(c);
 
     $('#d-log').onclick = () => openLogSheet(a.id);
+    $('#d-liked').onclick = () => { a.liked = !a.liked; if (a.liked) a.disliked = false; save(); render(); };
+    $('#d-disliked').onclick = () => { a.disliked = !a.disliked; if (a.disliked) a.liked = false; save(); render(); };
     $('#d-notes').onchange = (ev) => { a.notes = ev.target.value; save(); };
     delBtn.onclick = () => {
       if (confirm(`Delete ${a.name} and its history?`)) {
@@ -567,6 +735,19 @@
   }
 
   /* ------------------------------- Learn -------------------------------- */
+  function neverFoodsHtml() {
+    if (typeof NEVER_FOODS === 'undefined' || !Array.isArray(NEVER_FOODS) || !NEVER_FOODS.length) return '';
+    const rows = NEVER_FOODS.map(([name, why, adapt]) => `
+      <div style="padding:11px 0;border-bottom:0.5px solid var(--separator);">
+        <div style="font-weight:600;font-size:15px;">${esc(name)}</div>
+        <div style="font-size:12px;color:var(--red);margin:2px 0;">${esc(why)}</div>
+        <div style="font-size:13px;color:var(--text-2);line-height:1.4;">↳ ${esc(adapt)}</div>
+      </div>`).join('');
+    return `
+      <div class="section-title">⛔ ${NEVER_FOODS.length} foods never to feed babies</div>
+      <div class="card">${rows}</div>`;
+  }
+
   function renderLearn() {
     setTitle('Learn');
     view.innerHTML = '';
@@ -603,6 +784,8 @@
             <li>Avoid choking hazards — <strong>no whole nuts, no globs of nut butter, no hard chunks.</strong> Thin and smooth instead.</li>
           </ul>
         </div>
+
+        ${neverFoodsHtml()}
 
         <p class="disclaimer">Tiny Tastes provides general information for convenience only and is <strong>not a substitute for professional medical advice</strong>. Guidelines vary by country and child. Always follow your pediatrician's or allergist's guidance, especially if your baby has eczema, a known allergy, or a family history of allergies.</p>
       </div>
