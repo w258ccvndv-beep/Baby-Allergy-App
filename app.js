@@ -977,17 +977,59 @@
   }
 
   /* ------------------------------ Timeline ------------------------------ */
+  // 'list' (grouped by day, newest first) or 'calendar' (month grid).
+  let tlView = (function () {
+    try { return localStorage.getItem('tinyTastes.tlView') === 'calendar' ? 'calendar' : 'list'; } catch (e) { return 'list'; }
+  })();
+  let calCursor = null;   // {y, m} month being shown
+  let calSelected = null; // dayKey of the tapped day
+
   function renderTimeline() {
     setTitle('Timeline');
     view.innerHTML = '';
     const c = el('<div></div>');
     c.appendChild(el(`<h1 class="large-title">Timeline</h1>`));
+
+    const seg = el(`<div class="seg" style="margin-bottom:14px;">
+      <button class="${tlView === 'list' ? 'active' : ''}" data-v="list">☰ List</button>
+      <button class="${tlView === 'calendar' ? 'active' : ''}" data-v="calendar">📅 Calendar</button>
+    </div>`);
+    seg.querySelectorAll('button').forEach(b => {
+      b.onclick = () => {
+        tlView = b.dataset.v;
+        try { localStorage.setItem('tinyTastes.tlView', tlView); } catch (e) {}
+        render();
+      };
+    });
+    c.appendChild(seg);
+
     const all = allExposures();
     if (!all.length) {
       c.appendChild(el(`<div class="empty"><div class="big">📅</div><p>No tastes logged yet.<br>Your history will appear here.</p></div>`));
       view.appendChild(c);
       return;
     }
+    if (tlView === 'calendar') renderTlCalendar(c, all);
+    else renderTlList(c, all);
+    view.appendChild(c);
+  }
+
+  function tlRow(e) {
+    const rx = REACTIONS.find(r => r.key === e.reaction) || REACTIONS[0];
+    const row = el(`
+      <button class="row">
+        <span class="emoji">${esc(e.allergen.emoji)}</span>
+        <span class="row-main">
+          <div class="row-title">${esc(e.allergen.name)}</div>
+          <div class="row-sub">${fmtTime(e.date)} · <span style="color:${rx.color}">${esc(rx.label)}</span>${e.amount ? ' · ' + esc(e.amount) : ''}</div>
+        </span>
+        <span class="chev">›</span>
+      </button>`);
+    row.onclick = () => openExposureDetail(e.allergen, e);
+    return row;
+  }
+
+  function renderTlList(c, all) {
     let lastDay = null, dayBox = null;
     all.forEach(e => {
       const k = dayKey(e.date);
@@ -996,20 +1038,67 @@
         dayBox = el(`<div class="tl-day"><div class="tl-date">${relativeDay(e.date)}</div><div class="list"></div></div>`);
         c.appendChild(dayBox);
       }
-      const rx = REACTIONS.find(r => r.key === e.reaction) || REACTIONS[0];
-      const row = el(`
-        <button class="row" >
-          <span class="emoji">${esc(e.allergen.emoji)}</span>
-          <span class="row-main">
-            <div class="row-title">${esc(e.allergen.name)}</div>
-            <div class="row-sub">${fmtTime(e.date)} · <span style="color:${rx.color}">${esc(rx.label)}</span>${e.amount ? ' · ' + esc(e.amount) : ''}</div>
-          </span>
-          <span class="chev">›</span>
-        </button>`);
-      row.onclick = () => openExposureDetail(e.allergen, e);
-      $('.list', dayBox).appendChild(row);
+      $('.list', dayBox).appendChild(tlRow(e));
     });
-    view.appendChild(c);
+  }
+
+  function renderTlCalendar(c, all) {
+    const byDay = new Map();
+    all.forEach(e => {
+      const k = dayKey(e.date);
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(e);
+    });
+
+    const now = new Date();
+    if (!calCursor) calCursor = { y: now.getFullYear(), m: now.getMonth() };
+    const todayKey = dayKey(now.toISOString());
+    if (!calSelected) calSelected = todayKey;
+
+    const first = new Date(calCursor.y, calCursor.m, 1);
+    const head = el(`<div class="cal-head">
+      <button class="cal-nav" aria-label="Previous month">‹</button>
+      <h3>${esc(first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }))}</h3>
+      <button class="cal-nav" aria-label="Next month">›</button>
+    </div>`);
+    const [prev, next] = head.querySelectorAll('.cal-nav');
+    prev.onclick = () => { calCursor = calCursor.m === 0 ? { y: calCursor.y - 1, m: 11 } : { y: calCursor.y, m: calCursor.m - 1 }; render(); };
+    next.onclick = () => { calCursor = calCursor.m === 11 ? { y: calCursor.y + 1, m: 0 } : { y: calCursor.y, m: calCursor.m + 1 }; render(); };
+
+    const card = el(`<div class="card" style="padding:12px;"></div>`);
+    card.appendChild(head);
+    const grid = el(`<div class="cal-grid"></div>`);
+    ['S', 'M', 'T', 'W', 'T', 'F', 'S'].forEach(d => grid.appendChild(el(`<div class="cal-dow">${d}</div>`)));
+    for (let i = 0; i < first.getDay(); i++) grid.appendChild(el(`<div class="cal-cell empty"></div>`));
+    const daysInMonth = new Date(calCursor.y, calCursor.m + 1, 0).getDate();
+    for (let d = 1; d <= daysInMonth; d++) {
+      const k = calCursor.y + '-' + calCursor.m + '-' + d;
+      const entries = byDay.get(k) || [];
+      const dots = entries.slice(0, 4).map(e => {
+        const rx = REACTIONS.find(r => r.key === e.reaction) || REACTIONS[0];
+        return `<i style="background:${rx.color}"></i>`;
+      }).join('');
+      const cell = el(`<button class="cal-cell ${k === todayKey ? 'today' : ''} ${k === calSelected ? 'selected' : ''}">
+        <span>${d}</span><span class="dots">${dots}</span>
+      </button>`);
+      cell.onclick = () => { calSelected = k; render(); };
+      grid.appendChild(cell);
+    }
+    card.appendChild(grid);
+    c.appendChild(card);
+
+    // tastes on the selected day
+    const sel = byDay.get(calSelected) || [];
+    const selParts = calSelected.split('-').map(Number);
+    const selDate = new Date(selParts[0], selParts[1], selParts[2], 12);
+    c.appendChild(el(`<div class="section-title">${esc(relativeDay(selDate.toISOString()))}</div>`));
+    if (!sel.length) {
+      c.appendChild(el(`<div class="card"><p style="margin:0;color:var(--text-2)">No tastes logged this day.</p></div>`));
+    } else {
+      const list = el('<div class="list"></div>');
+      sel.slice().sort((x, y) => new Date(y.date) - new Date(x.date)).forEach(e => list.appendChild(tlRow(e)));
+      c.appendChild(list);
+    }
   }
 
   /* ------------------------------- Learn -------------------------------- */
