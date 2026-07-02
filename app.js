@@ -39,6 +39,14 @@
 
   const SEVERE_FLAGS = ['Trouble breathing', 'Swelling (lips, face, eyes)', 'Pale / floppy / very sleepy'];
 
+  const MEALS = [
+    { key: 'breakfast', label: 'Breakfast', emoji: '🌅' },
+    { key: 'lunch',     label: 'Lunch',     emoji: '🥪' },
+    { key: 'dinner',    label: 'Dinner',    emoji: '🍽️' },
+    { key: 'snack',     label: 'Snacks',    emoji: '🍎' },
+  ];
+  const MEAL_KEYS = MEALS.map(m => m.key);
+
   const STATUS_LABEL = {
     not_started: 'Not started',
     in_progress: 'Introducing',
@@ -201,9 +209,36 @@
       // sync or the catalog merge (capped so the doc doesn't grow forever)
       deletedExposures: Array.isArray(data.deletedExposures) ? data.deletedExposures.filter(x => typeof x === 'string').slice(-500) : [],
       deletedFoods: Array.isArray(data.deletedFoods) ? data.deletedFoods.filter(x => typeof x === 'string') : [],
+      mealPlan: sanitizePlan(data.mealPlan),
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
       updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
     };
+  }
+
+  /* Meal plan: { 'YYYY-MM-DD': { breakfast: [food names], lunch: [...], ... } }
+   * Food names (not ids) so plans survive the cross-device food merge.
+   * Days older than 30 days are pruned to keep the synced doc small. */
+  function sanitizePlan(raw) {
+    const plan = {};
+    if (!raw || typeof raw !== 'object') return plan;
+    const cutoff = isoDay(new Date(Date.now() - 30 * 86400000));
+    Object.keys(raw).forEach(k => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || k < cutoff) return;
+      const src = raw[k];
+      if (!src || typeof src !== 'object') return;
+      const day = {};
+      let any = false;
+      MEAL_KEYS.forEach(m => {
+        day[m] = Array.isArray(src[m]) ? src[m].filter(x => typeof x === 'string') : [];
+        if (day[m].length) any = true;
+      });
+      if (any) plan[k] = day;
+    });
+    return plan;
+  }
+  function isoDay(d) {
+    const x = new Date(d);
+    return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   }
 
   function seedState(child) {
@@ -218,6 +253,7 @@
       notifyWatch: false,
       deletedExposures: [],
       deletedFoods: [],
+      mealPlan: {},
       createdAt: Date.now(),
       updatedAt: 0,
     };
@@ -386,6 +422,15 @@
       notifyWatch: !!local.notifyWatch, // notification choice stays per-device
       deletedExposures: Array.from(delExp).slice(-500),
       deletedFoods: Array.from(delFood),
+      // meal plan merges per day: days only one side has are kept; a day both
+      // sides edited goes to whichever document was saved last
+      mealPlan: (function () {
+        const lp = local.mealPlan || {}, rp = remote.mealPlan || {};
+        const plan = {};
+        Object.keys(lp).forEach(k => { plan[k] = lp[k]; });
+        Object.keys(rp).forEach(k => { if (!plan[k] || remoteWins) plan[k] = rp[k]; });
+        return plan;
+      })(),
       createdAt: Math.min(local.createdAt || Date.now(), remote.createdAt || Date.now()),
       updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
       allergens: [],
@@ -529,6 +574,7 @@
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === currentTab));
     if (currentTab === 'home') renderHome();
     else if (currentTab === 'foods') renderFoods();
+    else if (currentTab === 'plan') renderPlan();
     else if (currentTab === 'timeline') renderTimeline();
     else if (currentTab === 'learn') renderLearn();
     view.scrollTop = 0;
@@ -705,6 +751,20 @@
       c.appendChild(el(`<p class="hint">3 clean tries and a food graduates to “Tolerated”.</p>`));
     }
 
+    // today's meal plan, if one exists
+    const todayPlan = state.mealPlan[isoDay(new Date())];
+    if (todayPlan && MEAL_KEYS.some(m => (todayPlan[m] || []).length)) {
+      c.appendChild(el(`<div class="section-title" style="display:flex;align-items:center;justify-content:space-between;">Today's plan<button class="edit-link" id="edit-plan">Edit</button></div>`));
+      const card = el('<div class="card" style="padding:6px 16px;"></div>');
+      MEALS.forEach(meal => {
+        const names = todayPlan[meal.key] || [];
+        if (!names.length) return;
+        const pretty = names.map(n => { const a = foodByName(n); return (a ? a.emoji + ' ' : '') + n; }).join(', ');
+        card.appendChild(el(`<div class="kv"><span class="k">${meal.emoji} ${meal.label}</span><span style="text-align:right;max-width:65%;">${esc(pretty)}</span></div>`));
+      });
+      c.appendChild(card);
+    }
+
     if (reacted.length) {
       c.appendChild(el(`<div class="section-title">Needs attention</div>`));
       const list = el('<div class="list"></div>');
@@ -726,6 +786,8 @@
     $('#home-caregiver').onclick = openCaregiverSheet;
     const editNext = $('#edit-next');
     if (editNext) editNext.onclick = openSuggestSheet;
+    const editPlan = $('#edit-plan');
+    if (editPlan) editPlan.onclick = () => { currentTab = 'plan'; planWeekOffset = 0; render(); };
     bindFoodRows(c);
     startWatchTicker();
   }
@@ -1051,6 +1113,112 @@
     openSheet('Taste of ' + a.name, body);
   }
 
+  /* ----------------------------- Meal plan ------------------------------ */
+  let planWeekOffset = 0;
+
+  // Generic searchable food picker used by the meal planner.
+  function openFoodPicker(title, onPick) {
+    const body = el('<div></div>');
+    body.appendChild(el(`<div class="field"><input id="fp-search" type="search" placeholder="🔍 Search foods…" autocomplete="off"/></div>`));
+    const wrap = el('<div></div>');
+    body.appendChild(wrap);
+    function draw(q) {
+      wrap.innerHTML = '';
+      q = (q || '').trim().toLowerCase();
+      const foods = state.allergens
+        .filter(a => !q || a.name.toLowerCase().includes(q) || (a.allergen || '').toLowerCase().includes(q))
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .slice(0, 30);
+      if (!foods.length) { wrap.appendChild(el(`<div class="empty"><p>No foods match.</p></div>`)); return; }
+      const list = el('<div class="list"></div>');
+      foods.forEach(a => {
+        const r = el(`<button class="row"><span class="emoji">${esc(a.emoji)}</span><span class="row-main"><div class="row-title">${esc(a.name)}</div></span>${statusBadge(a)}</button>`);
+        r.onclick = () => { closeSheet(); onPick(a); };
+        list.appendChild(r);
+      });
+      wrap.appendChild(list);
+    }
+    draw('');
+    $('#fp-search', body).oninput = (ev) => draw(ev.target.value);
+    openSheet(title, body);
+  }
+
+  function planDay(k) {
+    if (!state.mealPlan[k]) {
+      state.mealPlan[k] = {};
+      MEAL_KEYS.forEach(m => { state.mealPlan[k][m] = []; });
+    }
+    MEAL_KEYS.forEach(m => { if (!Array.isArray(state.mealPlan[k][m])) state.mealPlan[k][m] = []; });
+    return state.mealPlan[k];
+  }
+
+  function foodByName(name) {
+    return state.allergens.find(a => a.name.toLowerCase() === name.toLowerCase());
+  }
+
+  function mealChip(k, mealKey, name) {
+    const a = foodByName(name);
+    const warn = a && (a.status === 'reaction' || a.status === 'avoiding') ? ' ⚠️' : '';
+    const isNew = a && a.exposures.length === 0 && !(a.sheetTries > 0);
+    const chip = el(`<button class="chip" type="button">${a ? esc(a.emoji) + ' ' : ''}${esc(name)}${warn}${isNew ? ' <span style="opacity:.6;font-size:11px;">new</span>' : ''}<span class="x">✕</span></button>`);
+    chip.onclick = () => {
+      const day = planDay(k);
+      day[mealKey] = day[mealKey].filter(n => n !== name);
+      if (!MEAL_KEYS.some(m => day[m].length)) delete state.mealPlan[k];
+      save(); render();
+    };
+    return chip;
+  }
+
+  function renderPlan() {
+    setTitle('Meal plan');
+    view.innerHTML = '';
+    const c = el('<div></div>');
+    c.appendChild(el(`<h1 class="large-title">Meal plan</h1><p class="subtitle">Plan the week together — everyone in the family sees the same plan.</p>`));
+
+    const today = new Date();
+    const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay() + planWeekOffset * 7);
+    const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+    const rangeLabel = start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' – ' + end.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const weekLabel = planWeekOffset === 0 ? 'This week' : (planWeekOffset === 1 ? 'Next week' : (planWeekOffset === -1 ? 'Last week' : rangeLabel));
+    const head = el(`<div class="cal-head" style="margin-bottom:6px;">
+      <button class="cal-nav" aria-label="Previous week">‹</button>
+      <h3>${esc(weekLabel)}<span style="display:block;font-size:12px;font-weight:500;color:var(--text-2);text-align:center;">${esc(rangeLabel)}</span></h3>
+      <button class="cal-nav" aria-label="Next week">›</button>
+    </div>`);
+    const [prev, next] = head.querySelectorAll('.cal-nav');
+    prev.onclick = () => { planWeekOffset--; render(); };
+    next.onclick = () => { planWeekOffset++; render(); };
+    c.appendChild(head);
+
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      const k = isoDay(d);
+      const isToday = k === isoDay(new Date());
+      const card = el(`<div class="card" style="padding:14px 16px;">
+        <div class="plan-day">${isToday ? '⭐ Today' : esc(d.toLocaleDateString(undefined, { weekday: 'long' }))} <span style="color:var(--text-3);font-weight:500;">· ${esc(d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }))}</span></div>
+      </div>`);
+      const day = state.mealPlan[k];
+      MEALS.forEach(meal => {
+        const row = el(`<div class="meal-row"><div class="meal-label">${meal.emoji} ${meal.label}</div><div class="meal-chips"></div></div>`);
+        const chips = $('.meal-chips', row);
+        ((day && day[meal.key]) || []).forEach(name => chips.appendChild(mealChip(k, meal.key, name)));
+        const add = el(`<button class="chip add" type="button">＋</button>`);
+        add.onclick = () => openFoodPicker(`${meal.label} · ${isToday ? 'today' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`, (a) => {
+          const dd = planDay(k);
+          if (dd[meal.key].indexOf(a.name) === -1) dd[meal.key].push(a.name);
+          save(); render();
+        });
+        chips.appendChild(add);
+        card.appendChild(row);
+      });
+      c.appendChild(card);
+    }
+
+    c.appendChild(el(`<p class="hint">⚠️ marks foods flagged “reaction” or “avoiding” — double-check before serving. “new” means it hasn't been tried yet: plan those earlier in the day so you can watch afterward.</p>`));
+    view.appendChild(c);
+  }
+
   /* ------------------------------ Timeline ------------------------------ */
   // 'list' (grouped by day, newest first) or 'calendar' (month grid).
   let tlView = (function () {
@@ -1241,16 +1409,46 @@
     let symptoms = editExp ? editExp.symptoms.slice() : [];
     const body = el('<div></div>');
 
-    // food selector (fixed when editing an existing entry)
-    const foodField = el(`<div class="field"><label>Which food?</label><select id="ls-food"></select></div>`);
-    const sel = $('select', foodField);
-    state.allergens.forEach(a => {
-      const o = document.createElement('option');
-      o.value = a.id; o.textContent = a.emoji + '  ' + a.name;
-      if (a.id === allergenId) o.selected = true;
-      sel.appendChild(o);
-    });
-    if (editExp) sel.disabled = true;
+    // food picker — search instead of a 150-entry dropdown
+    // (fixed when editing an existing entry)
+    let chosen = allergenId ? state.allergens.find(x => x.id === allergenId) : null;
+    const foodField = el(`<div class="field"><label>Which food?</label><div id="ls-pick"></div></div>`);
+    const pickBox = $('#ls-pick', foodField);
+    function drawPick() {
+      pickBox.innerHTML = '';
+      if (chosen) {
+        const row = el(`<div style="display:flex;align-items:center;gap:10px;background:var(--fill);border-radius:12px;padding:10px 14px;">
+          <span style="font-size:24px;">${esc(chosen.emoji)}</span>
+          <span style="flex:1;font-size:16px;font-weight:500;">${esc(chosen.name)}</span>
+          ${editExp ? '' : '<button class="edit-link" type="button">Change</button>'}
+        </div>`);
+        const change = $('.edit-link', row);
+        if (change) change.onclick = () => { chosen = null; drawPick(); };
+        pickBox.appendChild(row);
+      } else {
+        const input = el(`<input type="search" placeholder="🔍 Search foods…" autocomplete="off"/>`);
+        const results = el(`<div class="list" style="margin-top:8px;max-height:260px;overflow-y:auto;"></div>`);
+        const drawResults = (q) => {
+          results.innerHTML = '';
+          q = (q || '').trim().toLowerCase();
+          state.allergens
+            .filter(a => !q || a.name.toLowerCase().includes(q) || (a.allergen || '').toLowerCase().includes(q))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .slice(0, 8)
+            .forEach(a => {
+              const r = el(`<button class="row" type="button"><span class="emoji">${esc(a.emoji)}</span><span class="row-main"><div class="row-title">${esc(a.name)}</div></span>${statusBadge(a)}</button>`);
+              r.onclick = () => { chosen = a; drawPick(); };
+              results.appendChild(r);
+            });
+          if (!results.children.length) results.appendChild(el(`<div style="padding:14px;color:var(--text-2);font-size:14px;">No foods match “${esc(q)}”.</div>`));
+        };
+        input.oninput = (ev) => drawResults(ev.target.value);
+        drawResults('');
+        pickBox.appendChild(input);
+        pickBox.appendChild(results);
+      }
+    }
+    drawPick();
     body.appendChild(foodField);
 
     body.appendChild(el(`<div class="field"><label>When</label><input id="ls-when" type="datetime-local" value="${editExp ? toLocalInput(editExp.date) : nowLocalInput()}" max="${nowLocalInput()}"/></div>`));
@@ -1303,8 +1501,8 @@
     toggleSymptoms();
 
     saveBtn.onclick = () => {
-      const a = state.allergens.find(x => x.id === sel.value);
-      if (!a) return;
+      const a = chosen;
+      if (!a) { alert('Pick a food first — search for it at the top of this form.'); return; }
       const whenVal = $('#ls-when', body).value;
       const fields = {
         date: whenVal ? new Date(whenVal).toISOString() : new Date().toISOString(),
