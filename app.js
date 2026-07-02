@@ -112,6 +112,7 @@
       superfood: !!f.superfood, fff: !!f.fff,
       liked: !!f.liked, disliked: !!f.disliked,
       sheetTries: typeof f.sheetTries === 'number' ? f.sheetTries : 0,
+      pinned: false,
       ideas: f.ideas || '',
       status: VALID_STATUSES.includes(f.status) ? f.status : 'not_started',
       notes: '',
@@ -145,8 +146,9 @@
     // create near-duplicates like "Egg" + "Eggs".
     const ALIAS = { 'egg': 'eggs', 'peanut': 'peanut butter', 'cow’s milk (dairy)': 'milk', 'sesame': 'sesame / tahini' };
     const have = new Set(data.allergens.map(a => ALIAS[a.name.toLowerCase()] || a.name.toLowerCase()));
+    const dead = new Set(data.deletedFoods || []); // don't resurrect deleted catalog foods
     FOOD_CATALOG.forEach(f => {
-      if (!have.has(f.name.toLowerCase())) data.allergens.push(foodFromCatalog(f));
+      if (!have.has(f.name.toLowerCase()) && !dead.has(f.name.toLowerCase())) data.allergens.push(foodFromCatalog(f));
     });
     return data;
   }
@@ -173,6 +175,7 @@
         superfood: !!a.superfood, fff: !!a.fff,
         liked: !!a.liked, disliked: !!a.disliked,
         sheetTries: typeof a.sheetTries === 'number' ? a.sheetTries : 0,
+        pinned: !!a.pinned,
         ideas: str(a.ideas, ''),
         status: VALID_STATUSES.includes(a.status) ? a.status : 'not_started',
         notes: str(a.notes, ''),
@@ -194,6 +197,10 @@
       allergens,
       seenDisclaimer: !!data.seenDisclaimer,
       notifyWatch: !!data.notifyWatch,
+      // deletion tombstones — keep deletes from being resurrected by family
+      // sync or the catalog merge (capped so the doc doesn't grow forever)
+      deletedExposures: Array.isArray(data.deletedExposures) ? data.deletedExposures.filter(x => typeof x === 'string').slice(-500) : [],
+      deletedFoods: Array.isArray(data.deletedFoods) ? data.deletedFoods.filter(x => typeof x === 'string') : [],
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
       updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
     };
@@ -209,6 +216,8 @@
       allergens: source.map(foodFromCatalog),
       seenDisclaimer: false,
       notifyWatch: false,
+      deletedExposures: [],
+      deletedFoods: [],
       createdAt: Date.now(),
       updatedAt: 0,
     };
@@ -270,10 +279,11 @@
     if (diff < 7 && diff > 0) return diff + ' days ago';
     return fmtDate(iso);
   }
-  function nowLocalInput() {
-    const d = new Date(); const off = d.getTimezoneOffset();
+  function toLocalInput(iso) {
+    const d = new Date(iso); const off = d.getTimezoneOffset();
     return new Date(d - off * 60000).toISOString().slice(0, 16);
   }
+  function nowLocalInput() { return toLocalInput(new Date().toISOString()); }
 
   function allExposures() {
     const out = [];
@@ -366,11 +376,16 @@
     if (!remote) return local;
     if (!local) return remote;
     const remoteWins = preferRemote || (remote.updatedAt || 0) >= (local.updatedAt || 0);
+    // deletions from either side win over the other side's copy
+    const delExp = new Set((local.deletedExposures || []).concat(remote.deletedExposures || []));
+    const delFood = new Set((local.deletedFoods || []).concat(remote.deletedFoods || []));
     const out = {
       version: SCHEMA_VERSION,
       child: remoteWins ? remote.child : local.child,
       seenDisclaimer: !!(local.seenDisclaimer || remote.seenDisclaimer),
       notifyWatch: !!local.notifyWatch, // notification choice stays per-device
+      deletedExposures: Array.from(delExp).slice(-500),
+      deletedFoods: Array.from(delFood),
       createdAt: Math.min(local.createdAt || Date.now(), remote.createdAt || Date.now()),
       updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
       allergens: [],
@@ -380,19 +395,30 @@
     const localKeys = new Set();
     local.allergens.forEach(l => {
       localKeys.add(key(l));
+      if (delFood.has(key(l))) return;
       const r = rByKey.get(key(l));
-      if (!r) { out.allergens.push(l); return; }
+      if (!r) {
+        l.exposures = (l.exposures || []).filter(e => !delExp.has(e.id));
+        recomputeStatus(l);
+        out.allergens.push(l);
+        return;
+      }
       const winner = remoteWins ? r : l, loser = remoteWins ? l : r;
       const m = Object.assign({}, loser, winner);
       const ids = new Set();
       m.exposures = (l.exposures || []).concat(r.exposures || [])
-        .filter(e => !ids.has(e.id) && ids.add(e.id))
+        .filter(e => !delExp.has(e.id) && !ids.has(e.id) && ids.add(e.id))
         .sort((x, y) => new Date(y.date) - new Date(x.date));
       if (l.status === 'avoiding' || r.status === 'avoiding') m.status = 'avoiding';
       recomputeStatus(m);
       out.allergens.push(m);
     });
-    remote.allergens.forEach(r => { if (!localKeys.has(key(r))) out.allergens.push(r); });
+    remote.allergens.forEach(r => {
+      if (localKeys.has(key(r)) || delFood.has(key(r))) return;
+      const m = Object.assign({}, r, { exposures: (r.exposures || []).filter(e => !delExp.has(e.id)) });
+      recomputeStatus(m);
+      out.allergens.push(m);
+    });
     return out;
   }
 
@@ -613,7 +639,10 @@
     const started = state.allergens.filter(a => a.exposures.length > 0).length;
     const months = ageMonths(state.child.birthdate);
     const watch = activeWatch();
-    const nextUp = state.allergens.filter(a => a.exposures.length === 0).slice(0, 3);
+    // starred foods lead the suggestions; remaining slots fill automatically
+    const pinnedNext = state.allergens.filter(a => a.pinned && a.exposures.length === 0);
+    const fillNext = state.allergens.filter(a => !a.pinned && a.exposures.length === 0).slice(0, Math.max(0, 3 - pinnedNext.length));
+    const nextUp = pinnedNext.concat(fillNext);
 
     view.innerHTML = '';
     const c = el('<div></div>');
@@ -684,7 +713,7 @@
     }
 
     if (nextUp.length) {
-      c.appendChild(el(`<div class="section-title">Suggested next</div>`));
+      c.appendChild(el(`<div class="section-title" style="display:flex;align-items:center;justify-content:space-between;">Suggested next<button class="edit-link" id="edit-next">Edit</button></div>`));
       const list = el('<div class="list"></div>');
       nextUp.forEach(a => list.appendChild(foodRow(a)));
       c.appendChild(list);
@@ -695,8 +724,47 @@
 
     $('#home-log').onclick = () => openLogSheet(null);
     $('#home-caregiver').onclick = openCaregiverSheet;
+    const editNext = $('#edit-next');
+    if (editNext) editNext.onclick = openSuggestSheet;
     bindFoodRows(c);
     startWatchTicker();
+  }
+
+  /* ------------------- Edit the "Suggested next" list ------------------- */
+  function openSuggestSheet() {
+    const body = el('<div></div>');
+    body.appendChild(el(`<p class="hint" style="margin:0 0 12px;">Star the foods you want to try next — they'll lead the “Suggested next” list on Home. Any empty spots are filled automatically.</p>`));
+    body.appendChild(el(`<div class="field"><input id="sg-search" type="search" placeholder="🔍 Search untried foods…" autocomplete="off"/></div>`));
+    const wrap = el('<div></div>');
+    body.appendChild(wrap);
+
+    function draw(filter) {
+      wrap.innerHTML = '';
+      const q = (filter || '').trim().toLowerCase();
+      const foods = state.allergens
+        .filter(a => a.exposures.length === 0)
+        .filter(a => !q || a.name.toLowerCase().includes(q))
+        .sort((a, b) => ((b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)) || a.name.localeCompare(b.name));
+      if (!foods.length) {
+        wrap.appendChild(el(`<div class="empty"><p>No untried foods match.</p></div>`));
+        return;
+      }
+      const list = el('<div class="list"></div>');
+      foods.forEach(a => {
+        const row = el(`
+          <button class="row">
+            <span class="emoji">${esc(a.emoji)}</span>
+            <span class="row-main"><div class="row-title">${esc(a.name)}</div></span>
+            <span style="font-size:24px;line-height:1;color:${a.pinned ? 'var(--amber)' : 'var(--text-3)'};">${a.pinned ? '★' : '☆'}</span>
+          </button>`);
+        row.onclick = () => { a.pinned = !a.pinned; save(); render(); draw($('#sg-search', body).value); };
+        list.appendChild(row);
+      });
+      wrap.appendChild(list);
+    }
+    draw('');
+    $('#sg-search', body).oninput = (ev) => draw(ev.target.value);
+    openSheet('Suggested next', body);
   }
 
   /* ------------------- Caregiver "safe foods" list ---------------------- */
@@ -950,8 +1018,10 @@
     $('#d-disliked').onclick = () => { a.disliked = !a.disliked; if (a.disliked) a.liked = false; save(); render(); };
     $('#d-notes').onchange = (ev) => { a.notes = ev.target.value; save(); };
     delBtn.onclick = () => {
-      if (confirm(`Delete ${a.name} and its history?`)) {
+      if (confirm(`Delete ${a.name} and its history? It will be removed on every family device.`)) {
         state.allergens = state.allergens.filter(x => x.id !== a.id);
+        const k = a.name.trim().toLowerCase();
+        if (state.deletedFoods.indexOf(k) === -1) state.deletedFoods.push(k);
         save(); detailId = null; render();
       }
     };
@@ -967,9 +1037,14 @@
       ${(e.symptoms&&e.symptoms.length)?`<div class="kv"><span class="k">Symptoms</span><span style="text-align:right;max-width:60%">${esc(e.symptoms.join(', '))}</span></div>`:''}
       ${e.notes ? `<div class="kv"><span class="k">Notes</span><span style="text-align:right;max-width:60%">${esc(e.notes)}</span></div>` : ''}
     </div>`);
-    const del = el(`<button class="btn danger center-cta">Delete this entry</button>`);
+    const edit = el(`<button class="btn center-cta">✏️ Edit this entry</button>`);
+    edit.onclick = () => { closeSheet(); openLogSheet(a.id, e); };
+    body.appendChild(edit);
+    const del = el(`<button class="btn danger" style="margin-top:10px;">Delete this entry</button>`);
     del.onclick = () => {
+      if (!confirm('Delete this taste? It will be removed on every family device.')) return;
       a.exposures = a.exposures.filter(x => x.id !== e.id);
+      if (state.deletedExposures.indexOf(e.id) === -1) state.deletedExposures.push(e.id);
       recomputeStatus(a); save(); closeSheet(); render();
     };
     body.appendChild(del);
@@ -1160,12 +1235,13 @@
   }
 
   /* ----------------------------- Log sheet ------------------------------ */
-  function openLogSheet(allergenId) {
-    let reaction = 'none';
-    let symptoms = [];
+  // Pass editExp (an existing exposure of allergenId) to edit it in place.
+  function openLogSheet(allergenId, editExp) {
+    let reaction = editExp ? editExp.reaction : 'none';
+    let symptoms = editExp ? editExp.symptoms.slice() : [];
     const body = el('<div></div>');
 
-    // food selector
+    // food selector (fixed when editing an existing entry)
     const foodField = el(`<div class="field"><label>Which food?</label><select id="ls-food"></select></div>`);
     const sel = $('select', foodField);
     state.allergens.forEach(a => {
@@ -1174,16 +1250,17 @@
       if (a.id === allergenId) o.selected = true;
       sel.appendChild(o);
     });
+    if (editExp) sel.disabled = true;
     body.appendChild(foodField);
 
-    body.appendChild(el(`<div class="field"><label>When</label><input id="ls-when" type="datetime-local" value="${nowLocalInput()}" max="${nowLocalInput()}"/></div>`));
-    body.appendChild(el(`<div class="field"><label>Amount (optional)</label><input id="ls-amount" type="text" placeholder="e.g. ½ teaspoon" autocomplete="off"/></div>`));
+    body.appendChild(el(`<div class="field"><label>When</label><input id="ls-when" type="datetime-local" value="${editExp ? toLocalInput(editExp.date) : nowLocalInput()}" max="${nowLocalInput()}"/></div>`));
+    body.appendChild(el(`<div class="field"><label>Amount (optional)</label><input id="ls-amount" type="text" placeholder="e.g. ½ teaspoon" autocomplete="off" value="${editExp ? esc(editExp.amount) : ''}"/></div>`));
 
     // reaction segmented
     body.appendChild(el(`<div class="field"><label>Reaction</label></div>`));
     const seg = el(`<div class="seg"></div>`);
     REACTIONS.forEach(r => {
-      const b = el(`<button class="r-${r.key} ${r.key==='none'?'active':''}">${r.label}</button>`);
+      const b = el(`<button class="r-${r.key} ${r.key === reaction ? 'active' : ''}">${r.label}</button>`);
       b.onclick = () => { reaction = r.key; seg.querySelectorAll('button').forEach(x => x.classList.remove('active')); b.classList.add('active'); toggleSymptoms(); };
       seg.appendChild(b);
     });
@@ -1193,7 +1270,7 @@
     const symWrap = el(`<div class="field" id="ls-symwrap" style="display:none;margin-top:14px;"><label>Symptoms seen</label><div class="chips" id="ls-syms"></div></div>`);
     const symBox = $('#ls-syms', symWrap);
     SYMPTOMS.forEach(s => {
-      const ch = el(`<button class="chip" type="button">${esc(s)}</button>`);
+      const ch = el(`<button class="chip ${symptoms.includes(s) ? 'active' : ''}" type="button">${esc(s)}</button>`);
       ch.onclick = () => {
         const i = symptoms.indexOf(s);
         if (i >= 0) { symptoms.splice(i, 1); ch.classList.remove('active'); }
@@ -1207,9 +1284,11 @@
     const severeBanner = el(`<div class="banner danger" id="ls-severe" style="display:none;">⚠️ Some of these can be signs of a serious reaction. If your baby is struggling to breathe, swelling, or becoming floppy/pale, <strong>call 911 now.</strong></div>`);
     body.appendChild(severeBanner);
 
-    body.appendChild(el(`<div class="field"><label>Notes (optional)</label><textarea id="ls-notes" placeholder="How did it go? Anything to remember?"></textarea></div>`));
+    const notesField = el(`<div class="field"><label>Notes (optional)</label><textarea id="ls-notes" placeholder="How did it go? Anything to remember?"></textarea></div>`);
+    if (editExp) $('textarea', notesField).value = editExp.notes;
+    body.appendChild(notesField);
 
-    const saveBtn = el(`<button class="btn">Save</button>`);
+    const saveBtn = el(`<button class="btn">${editExp ? 'Save changes' : 'Save'}</button>`);
     body.appendChild(saveBtn);
 
     function toggleSymptoms() {
@@ -1221,20 +1300,25 @@
       const danger = reaction === 'severe' || symptoms.some(s => SEVERE_FLAGS.includes(s));
       severeBanner.style.display = danger ? 'block' : 'none';
     }
+    toggleSymptoms();
 
     saveBtn.onclick = () => {
       const a = state.allergens.find(x => x.id === sel.value);
       if (!a) return;
       const whenVal = $('#ls-when', body).value;
-      const exp = {
-        id: uid(),
+      const fields = {
         date: whenVal ? new Date(whenVal).toISOString() : new Date().toISOString(),
         amount: $('#ls-amount', body).value.trim(),
         reaction: reaction,
         symptoms: symptoms.slice(),
         notes: $('#ls-notes', body).value.trim(),
       };
-      a.exposures.push(exp);
+      if (editExp) {
+        const ex = a.exposures.find(x => x.id === editExp.id);
+        if (ex) Object.assign(ex, fields);
+      } else {
+        a.exposures.push(Object.assign({ id: uid() }, fields));
+      }
       recomputeStatus(a);
       save();
       scheduleWatchNotifications();
@@ -1242,8 +1326,9 @@
       render();
     };
 
-    openSheet('Log a taste', body);
+    openSheet(editExp ? 'Edit taste of ' + a2name(allergenId) : 'Log a taste', body);
   }
+  function a2name(id) { const a = state.allergens.find(x => x.id === id); return a ? a.name : 'food'; }
 
   function openAddFoodSheet() {
     const body = el(`<div>
@@ -1254,6 +1339,8 @@
     $('#af-save', body).onclick = () => {
       const name = $('#af-name', body).value.trim();
       if (!name) return;
+      // re-adding a previously deleted food lifts its tombstone
+      state.deletedFoods = state.deletedFoods.filter(n => n !== name.toLowerCase());
       state.allergens.push({ id: uid(), name, emoji: $('#af-emoji', body).value.trim() || '🍴', category: name, ideas: '', status: 'not_started', notes: '', exposures: [] });
       save(); closeSheet(); render();
     };

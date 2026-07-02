@@ -79,6 +79,7 @@ button { font-family: inherit; cursor: pointer; }
 .large-title { font-size: 34px; font-weight: 800; letter-spacing: -0.5px; margin: 12px 0 4px; }
 .subtitle { color: var(--text-2); font-size: 15px; margin: 0 0 18px; }
 .section-title { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-2); margin: 26px 4px 8px; }
+.section-title .edit-link { background: none; border: none; color: var(--accent); font-size: 13px; font-weight: 600; text-transform: none; letter-spacing: 0; padding: 0 2px; }
 
 /* ===== Cards ===== */
 .card {
