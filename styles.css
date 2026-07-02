@@ -133,6 +133,10 @@ button { font-family: inherit; cursor: pointer; }
 .btn.ghost { background: none; color: var(--accent); }
 .btn-row { display: flex; gap: 10px; }
 
+/* ===== Introducing dashboard ===== */
+.mini-progress { height: 5px; border-radius: 3px; background: var(--fill); overflow: hidden; margin-top: 7px; }
+.mini-progress > div { height: 100%; border-radius: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s ease; }
+
 /* ===== Watch / alert banners ===== */
 .banner { border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; font-size: 14px; line-height: 1.45; }
 .banner.watch { background: rgba(255,159,10,.14); color: #8a5800; }
@@ -140,6 +144,10 @@ button { font-family: inherit; cursor: pointer; }
 .banner.danger{ background: rgba(255,59,48,.12); color: var(--red); }
 .banner strong { display:block; margin-bottom: 2px; }
 @media (prefers-color-scheme: dark){ .banner.watch{color:#ffcf73;} .banner.info{color:#7ab6ff;} }
+.cd-time { font-variant-numeric: tabular-nums; font-weight: 700; }
+.cd-bar { height: 6px; border-radius: 3px; background: rgba(0,0,0,.12); overflow: hidden; margin-top: 10px; }
+.cd-bar > div { height: 100%; border-radius: 3px; background: var(--amber); transition: width 1s linear; }
+@media (prefers-color-scheme: dark){ .cd-bar { background: rgba(255,255,255,.14); } }
 
 /* ===== Forms ===== */
 .field { margin-bottom: 16px; }

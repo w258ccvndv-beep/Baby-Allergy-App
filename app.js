@@ -47,6 +47,49 @@
     avoiding: 'Avoiding',
   };
 
+  /* ------------------------- Family sync config -------------------------
+   * Optional shared store so the whole family can log feedings from their
+   * own phones. Points at a Firebase Realtime Database (REST, plain fetch)
+   * under a secret family code: <url>/families/<code>.json */
+  const SYNC_KEY = 'tinyTastes.sync.v1';
+  let sync = (function () {
+    try {
+      const s = JSON.parse(localStorage.getItem(SYNC_KEY));
+      if (s && typeof s.url === 'string' && typeof s.code === 'string') return s;
+    } catch (e) {}
+    return null;
+  })();
+  function saveSyncCfg() {
+    try {
+      if (sync) localStorage.setItem(SYNC_KEY, JSON.stringify(sync));
+      else localStorage.removeItem(SYNC_KEY);
+    } catch (e) {}
+  }
+  function syncEndpoint() {
+    return sync.url.replace(/\/+$/, '') + '/families/' + encodeURIComponent(sync.code) + '.json';
+  }
+  // Decode an invite ("...#join=<blob>" or the bare blob) into {url, code}.
+  function parseInvite(str) {
+    try {
+      const m = String(str).match(/join=([^&\s]+)/);
+      const blob = m ? m[1] : String(str).trim();
+      const cfg = JSON.parse(atob(decodeURIComponent(blob)));
+      if (cfg && /^https:\/\//.test(cfg.u) && typeof cfg.c === 'string' && cfg.c) {
+        return { url: cfg.u, code: cfg.c };
+      }
+    } catch (e) {}
+    return null;
+  }
+  function inviteBlob() { return btoa(JSON.stringify({ u: sync.url, c: sync.code })); }
+  // Arriving via an invite link auto-joins the family.
+  if (location.hash.indexOf('join=') !== -1) {
+    const cfg = parseInvite(location.hash);
+    // "adopt" makes the first successful pull take the family's data wholesale,
+    // so a fresh local profile never overwrites the real log.
+    if (cfg) { sync = cfg; sync.adopt = true; saveSyncCfg(); }
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+
   /* ---------------------------- State / store --------------------------- */
   let state = load();
 
@@ -149,7 +192,9 @@
       child: { name: str(child.name, '').trim() || 'Baby', birthdate: str(child.birthdate, '') },
       allergens,
       seenDisclaimer: !!data.seenDisclaimer,
+      notifyWatch: !!data.notifyWatch,
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
+      updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
     };
   }
 
@@ -162,12 +207,18 @@
       child: child,
       allergens: source.map(foodFromCatalog),
       seenDisclaimer: false,
+      notifyWatch: false,
       createdAt: Date.now(),
+      updatedAt: 0,
     };
   }
 
-  function save() {
+  /* fromSync=true skips the updatedAt bump + re-push when persisting a merge
+   * that just came from the family store. */
+  function save(fromSync) {
+    if (!fromSync && state) state.updatedAt = Date.now();
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+    if (!fromSync) scheduleSyncPush();
   }
 
   /* ------------------------------ Helpers ------------------------------- */
@@ -230,17 +281,175 @@
   }
 
   // Allergens introduced recently that still need watching (2h window).
+  const WATCH_MS = 2 * 3600 * 1000;
   function activeWatch() {
     const now = Date.now();
     const out = [];
     state.allergens.forEach(a => a.exposures.forEach(e => {
       const age = now - new Date(e.date).getTime();
-      if (age >= 0 && age <= 2 * 3600 * 1000 && e.reaction === 'none') {
-        out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((2 * 3600 * 1000 - age) / 60000)) });
+      if (age >= 0 && age <= WATCH_MS && e.reaction === 'none') {
+        out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
       }
     }));
     return out;
   }
+
+  function fmtCountdown(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+    const p = (n) => String(n).padStart(2, '0');
+    return h ? h + ':' + p(m) + ':' + p(sec) : m + ':' + p(sec);
+  }
+
+  /* Ticks the watch-window countdowns once a second; re-renders when one ends. */
+  let watchTicker = null;
+  function stopWatchTicker() { if (watchTicker) { clearInterval(watchTicker); watchTicker = null; } }
+  function startWatchTicker() {
+    stopWatchTicker();
+    if (!view.querySelector('[data-cd-end]')) return;
+    watchTicker = setInterval(() => {
+      let expired = false;
+      view.querySelectorAll('.cd-time[data-cd-end]').forEach(n => {
+        const left = +n.dataset.cdEnd - Date.now();
+        if (left <= 0) expired = true;
+        n.textContent = fmtCountdown(left);
+      });
+      view.querySelectorAll('.cd-bar > div[data-cd-end]').forEach(b => {
+        const start = +b.dataset.cdStart, end = +b.dataset.cdEnd;
+        const pct = Math.min(100, Math.max(0, (Date.now() - start) / (end - start) * 100));
+        b.style.width = (100 - pct) + '%';
+      });
+      if (expired) render(); // window over — banner disappears
+    }, 1000);
+  }
+
+  /* --------------------- Watch-window notifications ---------------------
+   * Best-effort local notifications: a halfway heads-up and an "all clear"
+   * when the 2h window ends. They fire while the app is open (no push
+   * server, so nothing runs once the app is fully closed). */
+  const scheduledNotifs = [];
+  function notifsSupported() { return 'Notification' in window; }
+
+  function showNotif(title, body, tag) {
+    const opts = { body: body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag: tag };
+    const fallback = () => { try { new Notification(title, opts); } catch (e) {} };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready.then(reg => reg.showNotification(title, opts)).catch(fallback);
+    } else fallback();
+  }
+
+  function scheduleWatchNotifications() {
+    scheduledNotifs.forEach(clearTimeout);
+    scheduledNotifs.length = 0;
+    if (!state || !state.notifyWatch || !notifsSupported() || Notification.permission !== 'granted') return;
+    activeWatch().forEach(w => {
+      const msLeft = new Date(w.exposure.date).getTime() + WATCH_MS - Date.now();
+      if (msLeft <= 0) return;
+      const name = w.allergen.name, baby = state.child.name;
+      const halfway = msLeft - WATCH_MS / 2;
+      if (halfway > 0) {
+        scheduledNotifs.push(setTimeout(() => {
+          showNotif('Halfway there — ' + name + ' 👀', '1 hour left in the watch window. Keep an eye on ' + baby + '.', 'tt-half-' + w.exposure.id);
+        }, halfway));
+      }
+      scheduledNotifs.push(setTimeout(() => {
+        showNotif('All clear for ' + name + ' 🎉', baby + '’s 2-hour watch window for ' + name + ' is over with no reaction logged. Keep offering it regularly!', 'tt-end-' + w.exposure.id);
+      }, msLeft));
+    });
+  }
+
+  /* ---------------------------- Family sync ----------------------------- */
+  // Combine two documents: tastes (exposures) are unioned by id so everyone's
+  // logs survive; scalar fields come from whichever document was saved last.
+  function mergeStates(local, remote, preferRemote) {
+    if (!remote) return local;
+    if (!local) return remote;
+    const remoteWins = preferRemote || (remote.updatedAt || 0) >= (local.updatedAt || 0);
+    const out = {
+      version: SCHEMA_VERSION,
+      child: remoteWins ? remote.child : local.child,
+      seenDisclaimer: !!(local.seenDisclaimer || remote.seenDisclaimer),
+      notifyWatch: !!local.notifyWatch, // notification choice stays per-device
+      createdAt: Math.min(local.createdAt || Date.now(), remote.createdAt || Date.now()),
+      updatedAt: Math.max(local.updatedAt || 0, remote.updatedAt || 0),
+      allergens: [],
+    };
+    const key = (a) => a.name.trim().toLowerCase();
+    const rByKey = new Map(remote.allergens.map(a => [key(a), a]));
+    const localKeys = new Set();
+    local.allergens.forEach(l => {
+      localKeys.add(key(l));
+      const r = rByKey.get(key(l));
+      if (!r) { out.allergens.push(l); return; }
+      const winner = remoteWins ? r : l, loser = remoteWins ? l : r;
+      const m = Object.assign({}, loser, winner);
+      const ids = new Set();
+      m.exposures = (l.exposures || []).concat(r.exposures || [])
+        .filter(e => !ids.has(e.id) && ids.add(e.id))
+        .sort((x, y) => new Date(y.date) - new Date(x.date));
+      if (l.status === 'avoiding' || r.status === 'avoiding') m.status = 'avoiding';
+      recomputeStatus(m);
+      out.allergens.push(m);
+    });
+    remote.allergens.forEach(r => { if (!localKeys.has(key(r))) out.allergens.push(r); });
+    return out;
+  }
+
+  let syncPushTimer = null, syncBusy = false;
+  function scheduleSyncPush() {
+    if (!sync) return;
+    clearTimeout(syncPushTimer);
+    syncPushTimer = setTimeout(() => syncNow(false), 1200);
+  }
+
+  /* Pull the family document, merge it in, then push the result back. */
+  function syncNow(preferRemote) {
+    if (!sync || syncBusy) return Promise.resolve();
+    syncBusy = true;
+    return fetch(syncEndpoint(), { cache: 'no-store' })
+      .then(res => (res.ok ? res.json() : null))
+      .catch(() => null)
+      .then(raw => {
+        const remote = raw ? migrate(raw) : null;
+        if (remote) {
+          const adopt = preferRemote || !!(sync && sync.adopt);
+          if (sync && sync.adopt) { delete sync.adopt; saveSyncCfg(); }
+          const before = JSON.stringify(state);
+          const merged = mergeCatalog(mergeStates(state, remote, adopt));
+          if (merged && JSON.stringify(merged) !== before) {
+            state = merged;
+            save(true);
+            scheduleWatchNotifications();
+            // don't yank the UI out from under an open sheet
+            if (!modalRoot.children.length) render();
+          }
+        }
+        if (!state) return null;
+        return fetch(syncEndpoint(), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(state),
+        }).catch(() => null);
+      })
+      .then(() => { syncBusy = false; })
+      .catch(() => { syncBusy = false; });
+  }
+
+  function randomFamilyCode() {
+    const chars = 'abcdefghjkmnpqrstuvwxyz23456789';
+    let out = '';
+    const buf = new Uint8Array(20);
+    if (window.crypto && crypto.getRandomValues) crypto.getRandomValues(buf);
+    else for (let i = 0; i < buf.length; i++) buf[i] = Math.floor(Math.random() * 256);
+    buf.forEach(b => { out += chars[b % chars.length]; });
+    return out;
+  }
+
+  // keep fresh while the app is open / comes back to the foreground
+  setInterval(() => { if (document.visibilityState === 'visible') syncNow(false); }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') syncNow(false);
+  });
 
   function recomputeStatus(a) {
     if (a.status === 'avoiding') return; // user override stays
@@ -281,6 +490,7 @@
   }
 
   function renderInner() {
+    stopWatchTicker();
     if (!state) return renderOnboarding();
     if (!state.seenDisclaimer) return renderDisclaimerGate();
 
@@ -398,9 +608,15 @@
       c.appendChild(el(`<div class="banner info"><strong>Not quite yet</strong>Most babies start solids around 4–6 months, once they can sit with support and show interest in food. Check timing with your pediatrician.</div>`));
     }
 
-    // active watch windows
+    // active watch windows — live countdown, ticks every second
     watch.forEach(w => {
-      c.appendChild(el(`<div class="banner watch"><strong>👀 Watching ${esc(w.allergen.name)}</strong>Introduced ${fmtTime(w.exposure.date)}. Keep an eye out for reactions for about ${w.minsLeft} more min. If anything seems off, see “What to watch for” in Learn.</div>`));
+      const start = new Date(w.exposure.date).getTime();
+      const end = start + WATCH_MS;
+      c.appendChild(el(`<div class="banner watch">
+        <strong>👀 Watching ${esc(w.allergen.name)} — <span class="cd-time" data-cd-end="${end}">${fmtCountdown(end - Date.now())}</span> left</strong>
+        Introduced ${fmtTime(w.exposure.date)}. Keep an eye out for reactions until ${fmtTime(new Date(end).toISOString())}. If anything seems off, see “What to watch for” in Learn.
+        <div class="cd-bar"><div data-cd-start="${start}" data-cd-end="${end}" style="width:${Math.min(100, Math.max(0, (end - Date.now()) / WATCH_MS * 100))}%"></div></div>
+      </div>`));
     });
 
     // progress hero
@@ -419,6 +635,18 @@
 
     c.appendChild(el(`<button class="btn" id="home-log">＋ Log a food</button>`));
     c.appendChild(el(`<button class="btn secondary" id="home-caregiver" style="margin-top:10px;">🧸 Safe foods for caregivers</button>`));
+
+    // introducing dashboard — foods on their way to "tolerated" (3 clean tries)
+    const introducing = state.allergens
+      .filter(a => a.status === 'in_progress')
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (introducing.length) {
+      c.appendChild(el(`<div class="section-title">Introducing now</div>`));
+      const list = el('<div class="list"></div>');
+      introducing.forEach(a => list.appendChild(introRow(a)));
+      c.appendChild(list);
+      c.appendChild(el(`<p class="hint">3 clean tries and a food graduates to “Tolerated”.</p>`));
+    }
 
     if (reacted.length) {
       c.appendChild(el(`<div class="section-title">Needs attention</div>`));
@@ -440,6 +668,7 @@
     $('#home-log').onclick = () => openLogSheet(null);
     $('#home-caregiver').onclick = openCaregiverSheet;
     bindFoodRows(c);
+    startWatchTicker();
   }
 
   /* ------------------- Caregiver "safe foods" list ---------------------- */
@@ -521,6 +750,28 @@
     return row;
   }
 
+  // Home-dashboard row for a food that's mid-introduction: shows progress
+  // toward the 3 clean tries that mark it tolerated.
+  function introRow(a) {
+    const clean = a.exposures.filter(e => e.reaction === 'none').length + (a.sheetTries || 0);
+    const done = Math.min(clean, 3);
+    const last = a.exposures.length ? a.exposures.reduce((m, e) => new Date(e.date) > new Date(m.date) ? e : m) : null;
+    const likeMark = a.liked ? ' · 👍' : (a.disliked ? ' · 👎' : '');
+    const sub = `${done} of 3 clean tries${last ? ' · last ' + relativeDay(last.date) : ''}${likeMark}`;
+    const row = el(`
+      <button class="row" data-food="${a.id}">
+        <span class="emoji">${esc(a.emoji)}</span>
+        <span class="row-main">
+          <div class="row-title">${esc(a.name)}</div>
+          <div class="row-sub">${esc(sub)}</div>
+          <div class="mini-progress"><div style="width:${Math.round(done / 3 * 100)}%"></div></div>
+        </span>
+        <span class="chev">›</span>
+      </button>
+    `);
+    return row;
+  }
+
   function bindFoodRows(root) {
     (root || view).querySelectorAll('[data-food]').forEach(b => {
       b.onclick = () => { detailId = b.dataset.food; render(); };
@@ -541,7 +792,6 @@
     c.appendChild(el(`<button class="btn secondary center-cta" id="add-custom">＋ Add a custom food</button>`));
     view.appendChild(c);
 
-    const order = { reaction: 0, in_progress: 1, not_started: 2, established: 3, avoiding: 4 };
     function drawGroups(filter) {
       listWrap.innerHTML = '';
       const q = (filter || '').trim().toLowerCase();
@@ -564,7 +814,7 @@
         listWrap.appendChild(el(`<div class="section-title">${esc(cat)}</div>`));
         const list = el('<div class="list"></div>');
         byCat.get(cat)
-          .sort((a, b) => (order[a.status] - order[b.status]) || a.name.localeCompare(b.name))
+          .sort((a, b) => a.name.localeCompare(b.name))
           .forEach(a => list.appendChild(foodRow(a)));
         listWrap.appendChild(list);
         bindFoodRows(list);
@@ -870,6 +1120,7 @@
       a.exposures.push(exp);
       recomputeStatus(a);
       save();
+      scheduleWatchNotifications();
       closeSheet();
       render();
     };
@@ -893,6 +1144,15 @@
   }
 
   /* ----------------------------- Settings ------------------------------- */
+  function exportBackup() {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `tiny-tastes-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
   function openSettings() {
     const body = el('<div></div>');
     body.appendChild(el(`
@@ -901,6 +1161,86 @@
     `));
     const saveProfile = el(`<button class="btn secondary">Save profile</button>`);
     body.appendChild(saveProfile);
+
+    body.appendChild(el(`<div class="section-title">Reminders</div>`));
+    const notifOn = () => state.notifyWatch && notifsSupported() && Notification.permission === 'granted';
+    const notifBtn = el(`<button class="btn secondary">${notifOn() ? '🔔 Watch-window alerts: On' : '🔕 Watch-window alerts: Off'}</button>`);
+    body.appendChild(notifBtn);
+    body.appendChild(el(`<p class="hint" style="margin-bottom:10px;">Get a heads-up halfway through and an “all clear” at the end of the 2-hour watch window after a new food. Works while the app is open. On iPhone, install the app to your Home Screen first.</p>`));
+    notifBtn.onclick = () => {
+      if (notifOn()) {
+        state.notifyWatch = false; save(); scheduleWatchNotifications();
+        notifBtn.textContent = '🔕 Watch-window alerts: Off';
+        return;
+      }
+      if (!notifsSupported()) { alert('Notifications aren’t available in this browser. On iPhone, add Tiny Tastes to your Home Screen (Share → Add to Home Screen) and enable alerts from there.'); return; }
+      Notification.requestPermission().then(perm => {
+        if (perm === 'granted') {
+          state.notifyWatch = true; save(); scheduleWatchNotifications();
+          notifBtn.textContent = '🔔 Watch-window alerts: On';
+        } else {
+          alert('Notifications are blocked for Tiny Tastes. Allow them in your browser/phone settings, then try again.');
+        }
+      });
+    };
+
+    body.appendChild(el(`<div class="section-title">Family sync</div>`));
+    if (sync) {
+      body.appendChild(el(`<p class="hint" style="margin-bottom:10px;">✅ Connected — everyone with your family code sees the same log and can record feedings from their own phone. Changes sync automatically while the app is open.</p>`));
+      const inviteBtn = el(`<button class="btn" style="margin-bottom:10px;">👨‍👩‍👧 Invite family</button>`);
+      const disconnectBtn = el(`<button class="btn secondary" style="margin-bottom:10px;">Disconnect this device</button>`);
+      body.appendChild(inviteBtn); body.appendChild(disconnectBtn);
+      inviteBtn.onclick = () => {
+        const url = location.origin + location.pathname;
+        const blob = inviteBlob();
+        const text = `Help me track ${state.child.name}'s food introductions with Tiny Tastes 🥄\n\n1) Open ${url}#join=${blob} — it connects to our family log automatically.\n2) On iPhone, tap Share → Add to Home Screen so it works like an app.\n3) If the installed app isn't connected, go to Settings → Family sync and paste this invite code:\n${blob}`;
+        if (navigator.share) navigator.share({ title: 'Tiny Tastes', text: text }).catch(() => {});
+        else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => alert('Invite copied — paste it to your family!'), () => alert(text));
+        else alert(text);
+      };
+      disconnectBtn.onclick = () => {
+        if (!confirm('Stop syncing on this device? Your data stays on the phone; the family copy is untouched.')) return;
+        sync = null; saveSyncCfg(); closeSheet(); openSettings();
+      };
+    } else {
+      body.appendChild(el(`<p class="hint" style="margin-bottom:10px;">Let your partner and grandparents log feedings from their own phones — everyone shares one live food log. One person sets it up with a free Firebase database (5 minutes, see the README), then invites the rest.</p>`));
+      const urlField = el(`<div class="field"><label>Database URL (setup — one person only)</label><input id="st-sync-url" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" autocomplete="off"/></div>`);
+      const startBtn = el(`<button class="btn secondary" style="margin-bottom:14px;">🚀 Start family sync</button>`);
+      const inviteField = el(`<div class="field"><label>Got an invite from family?</label><input id="st-invite" type="text" placeholder="Paste the invite code or link" autocomplete="off"/></div>`);
+      const joinBtn = el(`<button class="btn secondary" style="margin-bottom:10px;">🔑 Join with an invite</button>`);
+      body.appendChild(urlField); body.appendChild(startBtn);
+      body.appendChild(inviteField); body.appendChild(joinBtn);
+      startBtn.onclick = () => {
+        const url = $('#st-sync-url', body).value.trim();
+        if (!/^https:\/\/.+/.test(url)) { alert('Paste your Firebase database URL first — it looks like https://your-project-default-rtdb.firebaseio.com (see the README for the 5-minute setup).'); return; }
+        sync = { url: url, code: randomFamilyCode() };
+        saveSyncCfg();
+        syncNow(false);
+        closeSheet(); openSettings();
+        alert('Family sync is on! Now tap “Invite family” to add everyone else.');
+      };
+      joinBtn.onclick = () => {
+        const cfg = parseInvite($('#st-invite', body).value);
+        if (!cfg) { alert('That doesn’t look like a Tiny Tastes invite — paste the whole code or link from the invite message.'); return; }
+        sync = cfg; sync.adopt = true; saveSyncCfg();
+        syncNow(true); // adopt the family's existing data
+        closeSheet(); openSettings();
+      };
+    }
+
+    const shareDataBtn = el(`<button class="btn secondary" style="margin-bottom:10px;">📤 Share my data (backup file)</button>`);
+    body.appendChild(shareDataBtn);
+    shareDataBtn.onclick = () => {
+      const json = JSON.stringify(state, null, 2);
+      const fname = `tiny-tastes-${new Date().toISOString().slice(0, 10)}.json`;
+      const file = (typeof File !== 'undefined') ? new File([json], fname, { type: 'application/json' }) : null;
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        navigator.share({ files: [file], title: 'Tiny Tastes backup', text: `${state.child.name}'s food history — open Tiny Tastes → Settings → Import backup.` }).catch(() => {});
+      } else {
+        exportBackup();
+        alert('Backup downloaded — send the file to your family, and they can load it with Settings → Import backup.');
+      }
+    };
 
     body.appendChild(el(`<div class="section-title">Your data</div>`));
     body.appendChild(el(`<p class="hint" style="margin-bottom:10px;">Everything is stored only on this device. Export a backup so you don't lose it (e.g. if you clear Safari, or to move to a new phone).</p>`));
@@ -917,14 +1257,7 @@
       state.child.birthdate = $('#st-dob', body).value || '';
       save(); closeSheet(); render();
     };
-    exportBtn.onclick = () => {
-      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url; a.download = `tiny-tastes-${new Date().toISOString().slice(0,10)}.json`;
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    };
+    exportBtn.onclick = exportBackup;
     importBtn.onclick = () => fileInput.click();
     fileInput.onchange = () => {
       const f = fileInput.files[0]; if (!f) return;
@@ -934,7 +1267,7 @@
           // merge the catalog too — the backup may predate the spreadsheet foods
           const data = mergeCatalog(migrate(JSON.parse(reader.result)));
           if (!data) throw new Error('bad file');
-          state = data; save(); closeSheet(); render();
+          state = data; save(); scheduleWatchNotifications(); closeSheet(); render();
         } catch (e) { alert('Sorry, that file could not be read.'); }
       };
       reader.readAsText(f);
@@ -973,4 +1306,6 @@
   rightBtn.onclick = () => { if (state) openSettings(); };
 
   render();
+  if (state) scheduleWatchNotifications();
+  if (sync) syncNow(false); // sync.adopt (set when joining) prefers family data
 })();
