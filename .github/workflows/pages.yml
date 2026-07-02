@@ -32,3 +32,6 @@ jobs:
           path: .
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          # ride out GitHub-side deployment queue backlogs (default is 10 min)
+          timeout: 1800000
