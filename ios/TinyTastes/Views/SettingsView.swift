@@ -80,9 +80,9 @@ struct SettingsView: View {
                 allowedContentTypes: [.json]
             ) { result in
                 if case .success(let url) = result {
-                    importMessage = Bootstrap.importData(from: url, context: context)
-                        ? "Backup restored."
-                        : "Sorry, that file couldn't be read."
+                    let ok = Bootstrap.importData(from: url, context: context)
+                    importMessage = ok ? "Backup restored." : "Sorry, that file couldn't be read."
+                    if ok { SnapshotUpdater.update(context: context) }
                     loaded = false
                     loadProfile()
                 }
@@ -92,6 +92,7 @@ struct SettingsView: View {
                 Button("Reset", role: .destructive) {
                     Bootstrap.wipe(context: context)
                     seenDisclaimer = false
+                    SnapshotUpdater.update(context: context)
                     dismiss()
                 }
                 Button("Cancel", role: .cancel) { }

@@ -931,7 +931,8 @@
       const reader = new FileReader();
       reader.onload = () => {
         try {
-          const data = migrate(JSON.parse(reader.result));
+          // merge the catalog too — the backup may predate the spreadsheet foods
+          const data = mergeCatalog(migrate(JSON.parse(reader.result)));
           if (!data) throw new Error('bad file');
           state = data; save(); closeSheet(); render();
         } catch (e) { alert('Sorry, that file could not be read.'); }

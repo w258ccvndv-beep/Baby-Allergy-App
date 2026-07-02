@@ -291,6 +291,10 @@ enum Bootstrap {
             context.insert(p)
         }
         for a in decoded.allergens { context.insert(foodItem(from: a)) }
+        // A backup may predate the spreadsheet catalog (e.g. the old Big 9
+        // list) — run the same merge as launch so no foods go missing.
+        dedupe(context: context)
+        mergeCatalog(context: context)
         try? context.save()
         return true
     }
