@@ -35,6 +35,17 @@ struct LearnView: View {
                     bullet("Avoid choking hazards — no whole nuts, no globs of nut butter, no hard chunks. Thin and smooth instead.")
                 }
 
+                Section("⛔ \(FoodCatalog.neverFeed.count) foods never to feed babies") {
+                    ForEach(FoodCatalog.neverFeed) { n in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(n.name).font(.subheadline.weight(.semibold))
+                            Text(n.reason).font(.caption).foregroundStyle(Color.ttRed)
+                            Text("↳ \(n.adapt)").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+
                 Section {
                     Text("Tiny Tastes provides general information for convenience only and is not a substitute for professional medical advice. Guidelines vary by country and child. Always follow your pediatrician's or allergist's guidance, especially if your baby has eczema, a known allergy, or a family history of allergies.")
                         .font(.caption2)

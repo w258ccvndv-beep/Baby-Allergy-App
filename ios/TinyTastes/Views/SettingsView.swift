@@ -1,9 +1,12 @@
 import SwiftUI
+import SwiftData
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query private var profiles: [Profile]
+    @AppStorage("seenDisclaimer") private var seenDisclaimer = false
 
     @State private var name = ""
     @State private var hasBirthdate = false
@@ -42,7 +45,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Your data")
                 } footer: {
-                    Text("Everything is stored only on this device. Export a backup so you don't lose it — e.g. before reinstalling, or to move to a new phone.")
+                    Text("Data lives on this device and syncs privately through your iCloud account to your other devices (and a co-parent sharing the same Apple ID). Export a backup before switching accounts or as an extra safety net.")
                 }
 
                 Section {
@@ -68,7 +71,7 @@ struct SettingsView: View {
             .onAppear(perform: loadProfile)
             .fileExporter(
                 isPresented: $exporting,
-                document: BackupDocument(data: store.exportData() ?? Data()),
+                document: BackupDocument(data: Bootstrap.exportData(context: context) ?? Data()),
                 contentType: .json,
                 defaultFilename: "tiny-tastes-backup"
             ) { _ in }
@@ -77,20 +80,24 @@ struct SettingsView: View {
                 allowedContentTypes: [.json]
             ) { result in
                 if case .success(let url) = result {
-                    importMessage = store.importData(from: url)
-                        ? "Backup restored."
-                        : "Sorry, that file couldn't be read."
+                    let ok = Bootstrap.importData(from: url, context: context)
+                    importMessage = ok ? "Backup restored." : "Sorry, that file couldn't be read."
+                    if ok { SnapshotUpdater.update(context: context) }
+                    loaded = false
+                    loadProfile()
                 }
             }
             .alert("Reset everything?",
                    isPresented: $confirmReset) {
                 Button("Reset", role: .destructive) {
-                    store.resetEverything()
+                    Bootstrap.wipe(context: context)
+                    seenDisclaimer = false
+                    SnapshotUpdater.update(context: context)
                     dismiss()
                 }
                 Button("Cancel", role: .cancel) { }
             } message: {
-                Text("This erases all data and cannot be undone.")
+                Text("This erases all data (including from iCloud sync) and cannot be undone.")
             }
             .alert("Import", isPresented: .constant(importMessage != nil)) {
                 Button("OK") { importMessage = nil }
@@ -102,21 +109,29 @@ struct SettingsView: View {
 
     private func loadProfile() {
         guard !loaded else { return }
-        let child = store.data.child
-        name = child?.name ?? ""
-        if let dob = child?.birthdate {
+        let p = profiles.first
+        name = p?.name ?? ""
+        if let dob = p?.birthdate {
             hasBirthdate = true
             birthdate = dob
+        } else {
+            hasBirthdate = false
         }
         loaded = true
     }
 
     private func saveProfile() {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        store.data.child = Child(
-            name: trimmed.isEmpty ? "Baby" : trimmed,
-            birthdate: hasBirthdate ? birthdate : nil
-        )
+        if let p = profiles.first {
+            p.name = trimmed.isEmpty ? "Baby" : trimmed
+            p.birthdate = hasBirthdate ? birthdate : nil
+        } else {
+            let p = Profile()
+            p.name = trimmed.isEmpty ? "Baby" : trimmed
+            p.birthdate = hasBirthdate ? birthdate : nil
+            context.insert(p)
+        }
+        try? context.save()
     }
 }
 

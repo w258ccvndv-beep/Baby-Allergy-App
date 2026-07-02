@@ -1,13 +1,16 @@
 import SwiftUI
+import SwiftData
 
 struct LogTasteView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
+    @Query(sort: \FoodItem.name) private var foods: [FoodItem]
+    @Query private var profiles: [Profile]
 
     /// Pre-selected food (from a detail screen) or nil to choose.
-    let preselected: Allergen.ID?
+    let preselected: FoodItem?
 
-    @State private var selectedID: Allergen.ID?
+    @State private var selected: FoodItem?
     @State private var date = Date()
     @State private var amount = ""
     @State private var reaction: ReactionLevel = .none
@@ -22,9 +25,9 @@ struct LogTasteView: View {
         NavigationStack {
             Form {
                 Section("Which food?") {
-                    Picker("Food", selection: $selectedID) {
-                        ForEach(store.data.allergens) { a in
-                            Text("\(a.emoji)  \(a.name)").tag(Optional(a.id))
+                    Picker("Food", selection: $selected) {
+                        ForEach(foods) { f in
+                            Text("\(f.emoji)  \(f.name)").tag(Optional(f))
                         }
                     }
                 }
@@ -84,12 +87,12 @@ struct LogTasteView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { saveTaste() }
-                        .disabled(selectedID == nil)
+                        .disabled(selected == nil)
                 }
             }
             .onAppear {
-                if selectedID == nil {
-                    selectedID = preselected ?? store.data.allergens.first?.id
+                if selected == nil {
+                    selected = preselected ?? foods.first
                 }
             }
             .onChange(of: reaction) { _, newValue in
@@ -99,19 +102,24 @@ struct LogTasteView: View {
     }
 
     private func saveTaste() {
-        guard let id = selectedID else { return }
-        let exposure = Exposure(
-            date: date,
-            amount: amount.trimmingCharacters(in: .whitespacesAndNewlines),
-            reaction: reaction,
-            symptoms: Array(symptoms),
-            notes: notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        )
-        let updated = store.addExposure(exposure, to: id)
+        guard let food = selected else { return }
+        let t = Taste()
+        t.date = date
+        t.amount = amount.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.reaction = reaction
+        t.symptoms = Array(symptoms)
+        t.notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        t.food = food
+        context.insert(t)
+        food.recomputeStatus()
+        try? context.save()
+
         // Schedule a watch-window reminder for a clean new taste.
-        if reaction == .none, let a = updated {
-            WatchReminder.scheduleWatch(for: a, babyName: store.data.child?.name, at: date)
+        if reaction == .none {
+            WatchReminder.scheduleWatch(foodName: food.name, foodID: food.uuid,
+                                        babyName: profiles.first?.name, at: date)
         }
+        SnapshotUpdater.update(context: context)
         dismiss()
     }
 }

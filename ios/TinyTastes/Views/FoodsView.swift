@@ -1,22 +1,56 @@
 import SwiftUI
+import SwiftData
 
 struct FoodsView: View {
-    @Environment(AppStore.self) private var store
+    @Query(sort: \FoodItem.name) private var foods: [FoodItem]
     @State private var showAddFood = false
+    @State private var searchText = ""
 
-    private var sortedFoods: [Allergen] {
-        store.data.allergens.sorted { $0.status.sortRank < $1.status.sortRank }
+    /// A named group of foods for one category section.
+    private struct CategoryGroup: Identifiable {
+        let name: String
+        let foods: [FoodItem]
+        var id: String { name }
+    }
+
+    private var groups: [CategoryGroup] {
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        let filtered = foods.filter {
+            q.isEmpty || $0.name.lowercased().contains(q) || $0.allergenClass.lowercased().contains(q)
+        }
+        let byCat = Dictionary(grouping: filtered) { (f: FoodItem) -> String in
+            f.category.isEmpty ? "Other" : f.category
+        }
+        func rank(_ c: String) -> Int {
+            Catalog.categoryOrder.firstIndex(of: c) ?? Catalog.categoryOrder.count
+        }
+        return byCat.keys
+            .sorted { rank($0) != rank($1) ? rank($0) < rank($1) : $0 < $1 }
+            .map { cat in
+                CategoryGroup(
+                    name: cat,
+                    foods: byCat[cat]!.sorted {
+                        $0.status.sortRank != $1.status.sortRank
+                            ? $0.status.sortRank < $1.status.sortRank
+                            : $0.name < $1.name
+                    }
+                )
+            }
     }
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    ForEach(sortedFoods) { a in
-                        NavigationLink(value: a) { FoodRow(allergen: a) }
+                ForEach(groups) { group in
+                    Section(group.name) {
+                        ForEach(group.foods) { f in
+                            NavigationLink {
+                                FoodDetailView(food: f)
+                            } label: {
+                                FoodRow(food: f)
+                            }
+                        }
                     }
-                } footer: {
-                    Text("Tap a food to log a taste or see its history.")
                 }
 
                 Section {
@@ -25,19 +59,19 @@ struct FoodsView: View {
                     } label: {
                         Label("Add a custom food", systemImage: "plus")
                     }
+                } footer: {
+                    Text("Tap a food to log a taste or see its history.")
                 }
             }
+            .searchable(text: $searchText, prompt: "Search foods")
             .navigationTitle("Foods")
-            .navigationDestination(for: Allergen.self) { a in
-                AllergenDetailView(allergenID: a.id)
-            }
             .sheet(isPresented: $showAddFood) { AddFoodView() }
         }
     }
 }
 
 struct AddFoodView: View {
-    @Environment(AppStore.self) private var store
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
     @State private var emoji = ""
@@ -57,7 +91,12 @@ struct AddFoodView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        store.addCustomFood(name: name, emoji: emoji)
+                        let f = FoodItem()
+                        f.name = name.trimmingCharacters(in: .whitespaces)
+                        let e = emoji.trimmingCharacters(in: .whitespaces)
+                        f.emoji = e.isEmpty ? "🍴" : e
+                        context.insert(f)
+                        try? context.save()
                         dismiss()
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)

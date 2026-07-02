@@ -76,25 +76,29 @@ struct Banner: View {
 // MARK: - Food row
 
 struct FoodRow: View {
-    let allergen: Allergen
+    let food: FoodItem
 
     private var subtitle: String {
-        if let last = allergen.lastExposure {
-            let n = allergen.exposures.count
-            return "\(n) time\(n == 1 ? "" : "s") · last \(last.date.relativeDayLabel)"
+        let mark = food.liked ? " · 👍" : (food.disliked ? " · 👎" : "")
+        let n = food.totalTries
+        if let last = food.lastTaste {
+            return "\(n) \(n == 1 ? "try" : "tries") · last \(last.date.relativeDayLabel)\(mark)"
+        }
+        if n > 0 {
+            return "\(n) \(n == 1 ? "try" : "tries")\(mark)"
         }
         return "Not introduced yet"
     }
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(allergen.emoji).font(.system(size: 26)).frame(width: 34)
+            Text(food.emoji).font(.system(size: 26)).frame(width: 34)
             VStack(alignment: .leading, spacing: 2) {
-                Text(allergen.name).font(.body)
+                Text(food.name).font(.body)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
-            StatusBadge(status: allergen.status)
+            StatusBadge(status: food.status)
         }
         .padding(.vertical, 4)
     }

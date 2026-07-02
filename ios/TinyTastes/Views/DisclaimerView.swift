@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct DisclaimerView: View {
-    @Environment(AppStore.self) private var store
+    @AppStorage("seenDisclaimer") private var seenDisclaimer = false
 
     var body: some View {
         NavigationStack {
@@ -22,7 +22,7 @@ struct DisclaimerView: View {
                     }
 
                     Button {
-                        store.data.seenDisclaimer = true
+                        seenDisclaimer = true
                         WatchReminder.requestAuthorizationIfNeeded()
                     } label: {
                         Text("I understand — continue").frame(maxWidth: .infinity)

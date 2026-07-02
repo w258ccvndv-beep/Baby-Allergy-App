@@ -1,128 +1,209 @@
 import SwiftUI
+import SwiftData
 
-struct AllergenDetailView: View {
-    @Environment(AppStore.self) private var store
+struct FoodDetailView: View {
+    @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
-    let allergenID: Allergen.ID
+    @Bindable var food: FoodItem
 
     @State private var showLog = false
-    @State private var notesDraft = ""
-    @State private var didLoadNotes = false
     @State private var confirmDelete = false
 
-    private var allergen: Allergen? { store.binding(for: allergenID) }
-
     var body: some View {
-        Group {
-            if let a = allergen {
-                List {
-                    header(a)
+        List {
+            header
 
-                    if a.status == .reaction {
-                        Section {
-                            Banner(style: .danger,
-                                   title: "A reaction was logged.",
-                                   message: "Hold off on this food and check with your pediatrician or allergist before trying again.")
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                        }
+            if food.status == .reaction {
+                Section {
+                    Banner(style: .danger,
+                           title: "A reaction was logged.",
+                           message: "Hold off on this food and check with your pediatrician or allergist before trying again.")
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
+
+            Section {
+                Button {
+                    showLog = true
+                } label: {
+                    Label("Log a taste of \(food.name)", systemImage: "plus.circle.fill")
+                }
+            }
+
+            if !food.ideas.isEmpty {
+                Section("Serving notes") {
+                    Text(food.ideas).font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+
+            Section {
+                if (food.tastes ?? []).isEmpty && food.sheetTries == 0 {
+                    Text("No tastes logged yet.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(food.sortedTastes) { t in
+                        TasteRow(taste: t)
                     }
-
-                    Section {
-                        Button {
-                            showLog = true
-                        } label: {
-                            Label("Log a taste of \(a.name)", systemImage: "plus.circle.fill")
-                        }
-                    }
-
-                    if !a.ideas.isEmpty {
-                        Section("Serving ideas") {
-                            Text(a.ideas).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-
-                    Section("History") {
-                        if a.exposures.isEmpty {
-                            Text("No tastes logged yet.").foregroundStyle(.secondary)
-                        } else {
-                            ForEach(a.sortedExposures) { e in
-                                ExposureRow(exposure: e)
-                            }
-                            .onDelete { offsets in
-                                let sorted = a.sortedExposures
-                                for i in offsets { store.deleteExposure(sorted[i].id, from: a.id) }
-                            }
-                        }
-                    }
-
-                    Section("Status") {
-                        Picker("Status", selection: Binding(
-                            get: { a.status },
-                            set: { store.setStatus($0, for: a.id) }
-                        )) {
-                            ForEach(AllergenStatus.allCases) { s in
-                                Text(s.label).tag(s)
-                            }
-                        }
-                        .pickerStyle(.menu)
-                    }
-
-                    Section("Notes") {
-                        TextField("Anything you want to remember…", text: $notesDraft, axis: .vertical)
-                            .lineLimit(2...5)
-                            .onChange(of: notesDraft) { _, newValue in
-                                store.setNotes(newValue, for: a.id)
-                            }
-                    }
-
-                    Section {
-                        Button(role: .destructive) {
-                            confirmDelete = true
-                        } label: {
-                            Text("Delete this food").frame(maxWidth: .infinity)
-                        }
+                    .onDelete { offsets in
+                        let sorted = food.sortedTastes
+                        for i in offsets { context.delete(sorted[i]) }
+                        food.recomputeStatus()
+                        try? context.save()
                     }
                 }
-                .navigationTitle(a.name)
-                .navigationBarTitleDisplayMode(.inline)
-                .sheet(isPresented: $showLog) { LogTasteView(preselected: a.id) }
-                .confirmationDialog("Delete \(a.name) and its history?",
-                                    isPresented: $confirmDelete, titleVisibility: .visible) {
-                    Button("Delete", role: .destructive) {
-                        store.deleteFood(id: a.id)
-                        dismiss()
+            } header: {
+                Text("History")
+            } footer: {
+                if food.sheetTries > 0 {
+                    Text("＋ \(food.sheetTries) more \(food.sheetTries == 1 ? "try" : "tries") checked off in the First Foods spreadsheet.")
+                }
+            }
+
+            Section("Verdict") {
+                HStack(spacing: 10) {
+                    verdictButton("👍 Liked", active: food.liked) {
+                        food.liked.toggle()
+                        if food.liked { food.disliked = false }
+                        try? context.save()
+                    }
+                    verdictButton("👎 Disliked", active: food.disliked) {
+                        food.disliked.toggle()
+                        if food.disliked { food.liked = false }
+                        try? context.save()
                     }
                 }
-                .onAppear {
-                    if !didLoadNotes { notesDraft = a.notes; didLoadNotes = true }
+                .buttonStyle(.plain)
+            }
+
+            Section("Status") {
+                Picker("Status", selection: Binding(
+                    get: { food.status },
+                    set: { food.status = $0; try? context.save() }
+                )) {
+                    ForEach(AllergenStatus.allCases) { s in
+                        Text(s.label).tag(s)
+                    }
                 }
-            } else {
-                Text("This food was removed.").foregroundStyle(.secondary)
+                .pickerStyle(.menu)
+            }
+
+            Section("Notes") {
+                TextField("Anything you want to remember…", text: $food.notes, axis: .vertical)
+                    .lineLimit(2...5)
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    confirmDelete = true
+                } label: {
+                    Text("Delete this food").frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .navigationTitle(food.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $showLog) { LogTasteView(preselected: food) }
+        .confirmationDialog("Delete \(food.name) and its history?",
+                            isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                context.delete(food)
+                try? context.save()
+                dismiss()
             }
         }
     }
 
-    private func header(_ a: Allergen) -> some View {
+    private var header: some View {
         Section {
-            VStack(spacing: 8) {
-                Text(a.emoji).font(.system(size: 56))
-                StatusBadge(status: a.status)
+            VStack(spacing: 10) {
+                Text(food.emoji).font(.system(size: 56))
+                StatusBadge(status: food.status)
+                factTags
             }
             .frame(maxWidth: .infinity)
             .listRowBackground(Color.clear)
         }
     }
+
+    /// Spreadsheet facts: allergen class, FPIES, nutrient highlights.
+    @ViewBuilder
+    private var factTags: some View {
+        let tags = factTagList
+        if !tags.isEmpty {
+            VStack(spacing: 6) {
+                FlowTags(tags: tags)
+                if food.isFPIES {
+                    Text("*FPIES: a delayed (2–4h) reaction with repeated vomiting. Ask your pediatrician.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+            }
+        }
+    }
+
+    private var factTagList: [(String, Color)] {
+        var tags: [(String, Color)] = []
+        if !food.allergenClass.isEmpty {
+            if food.allergenClass == "Rare Allergen" {
+                tags.append(("Rare allergen", .secondary))
+            } else {
+                tags.append(("⚠️ \(food.allergenClass)", .ttRed))
+            }
+        }
+        if food.isFPIES { tags.append(("FPIES trigger*", .ttAmber)) }
+        if food.isCalcium { tags.append(("Calcium", .ttGreen)) }
+        if food.isIron { tags.append(("Iron", .ttGreen)) }
+        if food.isSuperfood { tags.append(("Superfood", .ttGreen)) }
+        if food.isFFF { tags.append(("FFF", .ttBlue)) }
+        return tags
+    }
+
+    private func verdictButton(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(active ? Color.ttAccent : Color(.tertiarySystemFill),
+                            in: RoundedRectangle(cornerRadius: 10))
+                .foregroundStyle(active ? Color.white : Color.primary)
+        }
+    }
 }
 
-struct ExposureRow: View {
-    let exposure: Exposure
+/// A centered, wrapping row of small capsule tags.
+struct FlowTags: View {
+    let tags: [(String, Color)]
+
+    var body: some View {
+        // simple wrapping layout: chunk tags into rows of up to 3
+        let rows = stride(from: 0, to: tags.count, by: 3).map { Array(tags[$0..<min($0 + 3, tags.count)]) }
+        VStack(spacing: 6) {
+            ForEach(0..<rows.count, id: \.self) { r in
+                HStack(spacing: 6) {
+                    ForEach(0..<rows[r].count, id: \.self) { i in
+                        Text(rows[r][i].0)
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(rows[r][i].1.opacity(0.15), in: Capsule())
+                            .foregroundStyle(rows[r][i].1)
+                    }
+                }
+            }
+        }
+    }
+}
+
+struct TasteRow: View {
+    let taste: Taste
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(exposure.reaction.color).frame(width: 12, height: 12)
+            Circle().fill(taste.reaction.color).frame(width: 12, height: 12)
             VStack(alignment: .leading, spacing: 2) {
-                Text(exposure.date.formatted(date: .abbreviated, time: .shortened))
+                Text(taste.date.formatted(date: .abbreviated, time: .shortened))
                     .font(.subheadline)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary)
             }
@@ -130,10 +211,10 @@ struct ExposureRow: View {
     }
 
     private var subtitle: String {
-        var parts: [String] = [exposure.reaction.label]
-        if !exposure.amount.isEmpty { parts.append(exposure.amount) }
-        if !exposure.symptoms.isEmpty { parts.append("\(exposure.symptoms.count) symptom\(exposure.symptoms.count == 1 ? "" : "s")") }
-        if !exposure.notes.isEmpty { parts.append(exposure.notes) }
+        var parts: [String] = [taste.reaction.label]
+        if !taste.amount.isEmpty { parts.append(taste.amount) }
+        if !taste.symptoms.isEmpty { parts.append("\(taste.symptoms.count) symptom\(taste.symptoms.count == 1 ? "" : "s")") }
+        if !taste.notes.isEmpty { parts.append(taste.notes) }
         return parts.joined(separator: " · ")
     }
 }

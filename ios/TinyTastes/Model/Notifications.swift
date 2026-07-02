@@ -14,7 +14,7 @@ enum WatchReminder {
     }
 
     /// Schedule a 2-hour "watch window" check-in for a clean first taste.
-    static func scheduleWatch(for allergen: Allergen, babyName: String?, at date: Date) {
+    static func scheduleWatch(foodName: String, foodID: UUID, babyName: String?, at date: Date) {
         let center = UNUserNotificationCenter.current()
         center.getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized
@@ -26,13 +26,13 @@ enum WatchReminder {
             let content = UNMutableNotificationContent()
             let who = (babyName?.isEmpty == false) ? babyName! : "your baby"
             content.title = "Watch window ending"
-            content.body = "It's been ~2 hours since \(who) tried \(allergen.name). If all went well, that taste is in the clear. 💛"
+            content.body = "It's been ~2 hours since \(who) tried \(foodName). If all went well, that taste is in the clear. 💛"
             content.sound = .default
 
             let interval = max(1, fireDate.timeIntervalSinceNow)
             let trigger = UNTimeIntervalNotificationTrigger(timeInterval: interval, repeats: false)
             let request = UNNotificationRequest(
-                identifier: "watch-\(allergen.id.uuidString)-\(Int(date.timeIntervalSince1970))",
+                identifier: "watch-\(foodID.uuidString)-\(Int(date.timeIntervalSince1970))",
                 content: content,
                 trigger: trigger
             )

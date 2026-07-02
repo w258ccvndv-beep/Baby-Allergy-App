@@ -1,12 +1,14 @@
 import SwiftUI
+import SwiftData
 
 struct RootView: View {
-    @Environment(AppStore.self) private var store
+    @Query private var profiles: [Profile]
+    @AppStorage("seenDisclaimer") private var seenDisclaimer = false
 
     var body: some View {
-        if store.data.child == nil {
+        if profiles.isEmpty {
             OnboardingView()
-        } else if !store.data.seenDisclaimer {
+        } else if !seenDisclaimer {
             DisclaimerView()
         } else {
             MainTabView()
