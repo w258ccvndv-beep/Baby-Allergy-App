@@ -1,5 +1,5 @@
 /* Tiny Tastes service worker — offline-first caching. */
-const CACHE = 'tiny-tastes-v5';
+const CACHE = 'tiny-tastes-v6';
 const ASSETS = [
   './',
   './index.html',
