@@ -74,7 +74,8 @@
       const m = String(str).match(/join=([^&\s]+)/);
       const blob = m ? m[1] : String(str).trim();
       const cfg = JSON.parse(atob(decodeURIComponent(blob)));
-      if (cfg && /^https:\/\//.test(cfg.u) && typeof cfg.c === 'string' && cfg.c) {
+      // http allowed so local testing works; real invites carry https URLs
+      if (cfg && /^https?:\/\//.test(cfg.u) && typeof cfg.c === 'string' && cfg.c) {
         return { url: cfg.u, code: cfg.c };
       }
     } catch (e) {}
@@ -531,6 +532,13 @@
           </div>
           <button class="btn" id="ob-start">Get started</button>
         </div>
+        <div class="card">
+          <div class="field">
+            <label>Joining your family's existing log? Paste the invite code from your text message:</label>
+            <input id="ob-invite" type="text" placeholder="Invite code or link" autocomplete="off" />
+          </div>
+          <button class="btn secondary" id="ob-join">🔑 Join family</button>
+        </div>
         <p class="disclaimer">Tiny Tastes is a personal tracking tool, not medical advice. Always talk with your pediatrician before introducing allergens — especially if your baby has eczema, a known food allergy, or a family history of allergies.</p>
       </div>
     `));
@@ -541,6 +549,20 @@
       save();
       currentTab = 'home';
       render();
+    };
+    $('#ob-join').onclick = () => {
+      const cfg = parseInvite($('#ob-invite').value);
+      if (!cfg) { alert('That doesn’t look like an invite — paste the whole long code (or the full link) from the invite message.'); return; }
+      sync = cfg; sync.adopt = true; saveSyncCfg();
+      const btn = $('#ob-join');
+      btn.textContent = 'Connecting…'; btn.disabled = true;
+      syncNow(true).then(() => {
+        if (state) { currentTab = 'home'; render(); }
+        else {
+          btn.textContent = '🔑 Join family'; btn.disabled = false;
+          alert('Couldn’t reach your family’s log. Check your internet connection and that the whole code was pasted, then try again.');
+        }
+      });
     };
   }
 
@@ -602,6 +624,12 @@
         <p class="subtitle">${state.child.birthdate ? esc(ageString(state.child.birthdate)) : 'Let’s explore new foods together'}</p>
       </div>
     `));
+
+    // iOS gives the installed Home Screen app separate storage from Safari,
+    // so remind Safari users they'll re-join with the invite code after installing.
+    if (sync && navigator.standalone === false) {
+      c.appendChild(el(`<div class="banner info"><strong>📲 Make it an app</strong>Tap Share → Add to Home Screen. When the installed app opens, tap “🔑 Join family” on the welcome screen and paste the invite code from your text — the iPhone keeps the installed app's data separate from Safari's.</div>`));
+    }
 
     // readiness note for young babies
     if (months !== null && months < 4) {
@@ -1193,7 +1221,7 @@
       inviteBtn.onclick = () => {
         const url = location.origin + location.pathname;
         const blob = inviteBlob();
-        const text = `Help me track ${state.child.name}'s food introductions with Tiny Tastes 🥄\n\n1) Open ${url}#join=${blob} — it connects to our family log automatically.\n2) On iPhone, tap Share → Add to Home Screen so it works like an app.\n3) If the installed app isn't connected, go to Settings → Family sync and paste this invite code:\n${blob}`;
+        const text = `Help me track ${state.child.name}'s food introductions with Tiny Tastes 🥄\n\n1) Open this link in Safari: ${url}\n2) Tap Share → Add to Home Screen, then open Tiny Tastes from your Home Screen.\n3) On the welcome screen, tap “🔑 Join family” and paste this invite code:\n${blob}`;
         if (navigator.share) navigator.share({ title: 'Tiny Tastes', text: text }).catch(() => {});
         else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(() => alert('Invite copied — paste it to your family!'), () => alert(text));
         else alert(text);
