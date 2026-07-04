@@ -15,6 +15,8 @@ struct HomeView: View {
     private var suggestions: [FoodItem] { Array(foods.filter { $0.totalTries == 0 }.prefix(3)) }
 
     private static let watchWindow: TimeInterval = 2 * 3600
+    /// Clean tries that mark a food tolerated (kept in sync with recomputeStatus).
+    private static let clearTries = 3
 
     /// Clean tastes within the last 2 hours — still worth watching.
     private var activeWatch: [Taste] {
@@ -24,9 +26,18 @@ struct HomeView: View {
             let tastes: [Taste] = food.tastes ?? []
             for t in tastes where t.reaction == .none {
                 let elapsed: TimeInterval = now.timeIntervalSince(t.date)
-                if elapsed >= 0 && elapsed <= Self.watchWindow {
-                    result.append(t)
-                }
+                guard elapsed >= 0 && elapsed <= Self.watchWindow else { continue }
+                // Only watch a taste logged while the food was still being
+                // introduced. Count the clean tries before this one; if the food
+                // was already tolerated back then, this taste is a carrier/combo
+                // for another new food and shouldn't own its own watch window.
+                // The taste that reaches tolerance still counts (prior tries <
+                // clearTries), so the final introduction try keeps its timer.
+                let priorClean = food.sheetTries + tastes.filter {
+                    $0 !== t && $0.reaction == .none && $0.date < t.date
+                }.count
+                if priorClean >= Self.clearTries { continue }
+                result.append(t)
             }
         }
         result.sort { $0.date > $1.date }
