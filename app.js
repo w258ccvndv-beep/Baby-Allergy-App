@@ -331,20 +331,27 @@
 
   // Allergens introduced recently that still need watching (2h window).
   const WATCH_MS = 2 * 3600 * 1000;
+  // Clean tries that mark a food tolerated (kept in sync with recomputeStatus).
+  const CLEAR_TRIES = 3;
   function activeWatch() {
     const now = Date.now();
     const out = [];
     state.allergens.forEach(a => {
-      // Cleared foods aren't watched. When a tolerated food is eaten alongside
-      // a new one (as a carrier/combo), only the food being introduced should
-      // own the 2h watch window — never the cleared one.
-      if (a.status === 'established') return;
+      const sheet = a.sheetTries || 0;
       a.exposures.forEach(e => {
         if (e.dateOnly) return; // logged without a time — nothing to count down from
         const age = now - new Date(e.date).getTime();
-        if (age >= 0 && age <= WATCH_MS && e.reaction === 'none') {
-          out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
-        }
+        if (age < 0 || age > WATCH_MS || e.reaction !== 'none') return;
+        // Only watch a taste that happened while the food was still being
+        // introduced. Count the clean tries that came before this one; if the
+        // food was already tolerated back then, this taste is a carrier/combo
+        // for some other new food and shouldn't own its own watch window. The
+        // taste that *reaches* tolerance still counts (prior tries < CLEAR_TRIES),
+        // so the final introduction try keeps its timer.
+        const priorClean = sheet + a.exposures.filter(o =>
+          o !== e && o.reaction === 'none' && new Date(o.date) < new Date(e.date)).length;
+        if (priorClean >= CLEAR_TRIES) return;
+        out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
       });
     });
     return out;
@@ -538,7 +545,7 @@
     // Tries checked off in the spreadsheet count toward tolerance too.
     const clean = a.exposures.filter(e => e.reaction === 'none').length + (a.sheetTries || 0);
     if (hasReaction) a.status = 'reaction';
-    else if (clean >= 3 || a.status === 'established') a.status = 'established';
+    else if (clean >= CLEAR_TRIES || a.status === 'established') a.status = 'established';
     else if (a.exposures.length > 0 || (a.sheetTries || 0) > 0) a.status = 'in_progress';
     else a.status = 'not_started';
   }
