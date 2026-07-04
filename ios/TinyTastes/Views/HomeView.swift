@@ -17,10 +17,12 @@ struct HomeView: View {
     private static let watchWindow: TimeInterval = 2 * 3600
 
     /// Clean tastes within the last 2 hours — still worth watching.
+    /// Cleared (tolerated) foods are never watched: when one is eaten alongside
+    /// a new food, only the food being introduced owns the watch window.
     private var activeWatch: [Taste] {
         let now = Date()
         var result: [Taste] = []
-        for food in foods {
+        for food in foods where food.status != .tolerated {
             let tastes: [Taste] = food.tastes ?? []
             for t in tastes where t.reaction == .none {
                 let elapsed: TimeInterval = now.timeIntervalSince(t.date)

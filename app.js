@@ -334,13 +334,19 @@
   function activeWatch() {
     const now = Date.now();
     const out = [];
-    state.allergens.forEach(a => a.exposures.forEach(e => {
-      if (e.dateOnly) return; // logged without a time — nothing to count down from
-      const age = now - new Date(e.date).getTime();
-      if (age >= 0 && age <= WATCH_MS && e.reaction === 'none') {
-        out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
-      }
-    }));
+    state.allergens.forEach(a => {
+      // Cleared foods aren't watched. When a tolerated food is eaten alongside
+      // a new one (as a carrier/combo), only the food being introduced should
+      // own the 2h watch window — never the cleared one.
+      if (a.status === 'established') return;
+      a.exposures.forEach(e => {
+        if (e.dateOnly) return; // logged without a time — nothing to count down from
+        const age = now - new Date(e.date).getTime();
+        if (age >= 0 && age <= WATCH_MS && e.reaction === 'none') {
+          out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
+        }
+      });
+    });
     return out;
   }
 
