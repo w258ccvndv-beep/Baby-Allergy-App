@@ -130,6 +130,7 @@
       a.exposures.push({
         id: uid(),
         date: new Date(f.introDate + 'T12:00:00').toISOString(),
+        dateOnly: true,
         amount: '', reaction: 'none', symptoms: [],
         notes: 'First taste — imported from the First Foods spreadsheet',
       });
@@ -191,6 +192,7 @@
           ? a.exposures.filter(e => e && typeof e === 'object').map(e => ({
               id: str(e.id, rid()),
               date: str(e.date, new Date().toISOString()),
+              dateOnly: !!e.dateOnly,
               amount: str(e.amount, ''),
               reaction: VALID_REACTIONS.includes(e.reaction) ? e.reaction : 'none',
               symptoms: Array.isArray(e.symptoms) ? e.symptoms.filter(s => typeof s === 'string') : [],
@@ -333,6 +335,7 @@
     const now = Date.now();
     const out = [];
     state.allergens.forEach(a => a.exposures.forEach(e => {
+      if (e.dateOnly) return; // logged without a time — nothing to count down from
       const age = now - new Date(e.date).getTime();
       if (age >= 0 && age <= WATCH_MS && e.reaction === 'none') {
         out.push({ allergen: a, exposure: e, minsLeft: Math.max(0, Math.round((WATCH_MS - age) / 60000)) });
@@ -1038,7 +1041,7 @@
           <button class="row" data-exp="${e.id}">
             <span class="tl-dot" style="background:${rx.color};margin-top:0;width:12px;height:12px;"></span>
             <span class="row-main">
-              <div class="row-title">${fmtDate(e.date)} · ${fmtTime(e.date)}</div>
+              <div class="row-title">${fmtDate(e.date)}${e.dateOnly ? '' : ' · ' + fmtTime(e.date)}</div>
               <div class="row-sub">${esc(rx.label)}${e.amount ? ' · ' + esc(e.amount) : ''}${sym}${e.notes ? ' · ' + esc(e.notes) : ''}</div>
             </span>
             <span class="chev">›</span>
@@ -1093,7 +1096,7 @@
   function openExposureDetail(a, e) {
     const rx = REACTIONS.find(r => r.key === e.reaction) || REACTIONS[0];
     const body = el(`<div>
-      <div class="kv"><span class="k">When</span><span>${fmtDate(e.date)} · ${fmtTime(e.date)}</span></div>
+      <div class="kv"><span class="k">When</span><span>${fmtDate(e.date)}${e.dateOnly ? '' : ' · ' + fmtTime(e.date)}</span></div>
       <div class="kv"><span class="k">Reaction</span><span style="color:${rx.color};font-weight:600">${esc(rx.label)}</span></div>
       ${e.amount ? `<div class="kv"><span class="k">Amount</span><span>${esc(e.amount)}</span></div>` : ''}
       ${(e.symptoms&&e.symptoms.length)?`<div class="kv"><span class="k">Symptoms</span><span style="text-align:right;max-width:60%">${esc(e.symptoms.join(', '))}</span></div>`:''}
@@ -1264,7 +1267,7 @@
         <span class="emoji">${esc(e.allergen.emoji)}</span>
         <span class="row-main">
           <div class="row-title">${esc(e.allergen.name)}</div>
-          <div class="row-sub">${fmtTime(e.date)} · <span style="color:${rx.color}">${esc(rx.label)}</span>${e.amount ? ' · ' + esc(e.amount) : ''}</div>
+          <div class="row-sub">${e.dateOnly ? '' : fmtTime(e.date) + ' · '}<span style="color:${rx.color}">${esc(rx.label)}</span>${e.amount ? ' · ' + esc(e.amount) : ''}</div>
         </span>
         <span class="chev">›</span>
       </button>`);
@@ -1423,7 +1426,7 @@
           ${editExp ? '' : '<button class="edit-link" type="button">Change</button>'}
         </div>`);
         const change = $('.edit-link', row);
-        if (change) change.onclick = () => { chosen = null; drawPick(); };
+        if (change) change.onclick = () => { chosen = null; drawPick(); drawWhen(); };
         pickBox.appendChild(row);
       } else {
         const input = el(`<input type="search" placeholder="🔍 Search foods…" autocomplete="off"/>`);
@@ -1437,7 +1440,7 @@
             .slice(0, 8)
             .forEach(a => {
               const r = el(`<button class="row" type="button"><span class="emoji">${esc(a.emoji)}</span><span class="row-main"><div class="row-title">${esc(a.name)}</div></span>${statusBadge(a)}</button>`);
-              r.onclick = () => { chosen = a; drawPick(); };
+              r.onclick = () => { chosen = a; drawPick(); drawWhen(); };
               results.appendChild(r);
             });
           if (!results.children.length) results.appendChild(el(`<div style="padding:14px;color:var(--text-2);font-size:14px;">No foods match “${esc(q)}”.</div>`));
@@ -1451,7 +1454,30 @@
     drawPick();
     body.appendChild(foodField);
 
-    body.appendChild(el(`<div class="field"><label>When</label><input id="ls-when" type="datetime-local" value="${editExp ? toLocalInput(editExp.date) : nowLocalInput()}" max="${nowLocalInput()}"/></div>`));
+    // Cleared (tolerated) foods only need the day — the time of day is only
+    // useful while a food is still being introduced (it drives the 2h watch
+    // window). Editing keeps whatever precision the entry was saved with.
+    const whenField = el(`<div class="field"><label>When</label><div id="ls-whenbox"></div></div>`);
+    const whenBox = $('#ls-whenbox', whenField);
+    function dateOnlyMode() {
+      if (editExp) return !!editExp.dateOnly;
+      return !!(chosen && chosen.status === 'established');
+    }
+    function drawWhen() {
+      const prev = $('#ls-when', whenBox);
+      const day = prev ? prev.value.slice(0, 10)
+        : (editExp ? toLocalInput(editExp.date) : nowLocalInput()).slice(0, 10);
+      whenBox.innerHTML = '';
+      if (dateOnlyMode()) {
+        whenBox.appendChild(el(`<input id="ls-when" type="date" value="${day}" max="${nowLocalInput().slice(0, 10)}"/>`));
+        whenBox.appendChild(el(`<p class="hint" style="margin:6px 0 0;">This food is already tolerated — just the day is enough.</p>`));
+      } else {
+        const time = (editExp && !editExp.dateOnly) ? toLocalInput(editExp.date).slice(11) : nowLocalInput().slice(11);
+        whenBox.appendChild(el(`<input id="ls-when" type="datetime-local" value="${day}T${time}" max="${nowLocalInput()}"/>`));
+      }
+    }
+    drawWhen();
+    body.appendChild(whenField);
     body.appendChild(el(`<div class="field"><label>Amount (optional)</label><input id="ls-amount" type="text" placeholder="e.g. ½ teaspoon" autocomplete="off" value="${editExp ? esc(editExp.amount) : ''}"/></div>`));
 
     // reaction segmented
@@ -1503,9 +1529,14 @@
     saveBtn.onclick = () => {
       const a = chosen;
       if (!a) { alert('Pick a food first — search for it at the top of this form.'); return; }
-      const whenVal = $('#ls-when', body).value;
+      const whenInput = $('#ls-when', body);
+      const whenVal = whenInput.value;
+      const dateOnly = whenInput.type === 'date';
       const fields = {
-        date: whenVal ? new Date(whenVal).toISOString() : new Date().toISOString(),
+        // Date-only entries are pinned to local noon so they sort sensibly
+        // within the day without ever looking like a fresh (watchable) taste.
+        date: whenVal ? new Date(dateOnly ? whenVal + 'T12:00' : whenVal).toISOString() : new Date().toISOString(),
+        dateOnly: dateOnly,
         amount: $('#ls-amount', body).value.trim(),
         reaction: reaction,
         symptoms: symptoms.slice(),
