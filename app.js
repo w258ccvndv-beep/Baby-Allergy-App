@@ -663,7 +663,7 @@
             <li>Talk to your doctor before starting — particularly with eczema, prior reactions, or family allergy history.</li>
             <li>Introduce <strong>one</strong> new allergen at a time, earlier in the day, when baby is healthy.</li>
             <li>Watch closely for ~2 hours afterward.</li>
-            <li><strong>Call emergency services (911) immediately</strong> for trouble breathing, swelling of the face/lips/tongue, repeated vomiting, or a baby who becomes pale, floppy, or very sleepy.</li>
+            <li><strong>Call your local emergency number (911 in the US) immediately</strong> for trouble breathing, swelling of the face/lips/tongue, repeated vomiting, or a baby who becomes pale, floppy, or very sleepy.</li>
           </ul>
         </div>
         <button class="btn center-cta" id="dg-ok">I understand — continue</button>
@@ -1373,7 +1373,7 @@
     view.appendChild(el(`
       <div>
         <h1 class="large-title">Learn</h1>
-        <div class="banner danger"><strong>Emergency signs — call 911</strong>Trouble breathing or noisy breathing, swelling of the lips/tongue/face, repeated vomiting, or a baby who turns pale, floppy, or very sleepy. Don't wait.</div>
+        <div class="banner danger"><strong>Emergency signs — call your local emergency number (911 in the US)</strong>Trouble breathing or noisy breathing, swelling of the lips/tongue/face, repeated vomiting, or a baby who turns pale, floppy, or very sleepy. Don't wait.</div>
 
         <div class="prose card">
           <h4>The basics</h4>
@@ -1524,7 +1524,7 @@
     });
     body.appendChild(symWrap);
 
-    const severeBanner = el(`<div class="banner danger" id="ls-severe" style="display:none;">⚠️ Some of these can be signs of a serious reaction. If your baby is struggling to breathe, swelling, or becoming floppy/pale, <strong>call 911 now.</strong></div>`);
+    const severeBanner = el(`<div class="banner danger" id="ls-severe" style="display:none;">⚠️ Some of these can be signs of a serious reaction. If your baby is struggling to breathe, swelling, or becoming floppy/pale, <strong>call your local emergency number (911 in the US) now.</strong></div>`);
     body.appendChild(severeBanner);
 
     const notesField = el(`<div class="field"><label>Notes (optional)</label><textarea id="ls-notes" placeholder="How did it go? Anything to remember?"></textarea></div>`);

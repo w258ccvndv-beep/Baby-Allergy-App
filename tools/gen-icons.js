@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Generates app icons (PNG) with no external dependencies, using only Node's
-// built-in zlib + a tiny hand-rolled PNG encoder. Draws a warm rounded-square
-// with a white feeding-spoon motif.
+// built-in zlib + a tiny hand-rolled PNG encoder. Draws a warm full-bleed
+// square with a white feeding-spoon motif.
+//
+// Icons are OPAQUE with NO alpha channel (color type 2 / RGB). The App Store
+// rejects icons that contain an alpha channel or transparency (ITMS-90717),
+// and iOS/Home Screen/PWA launchers apply their own rounded-corner mask, so
+// the artwork bleeds to all four edges of the square.
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
@@ -30,19 +35,22 @@ function chunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
-function encodePNG(width, height, rgba) {
+// Encodes an opaque RGB PNG (color type 2 — no alpha channel) from a packed
+// RGB buffer (3 bytes per pixel).
+function encodePNG(width, height, rgb) {
   const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;   // bit depth
-  ihdr[9] = 6;   // color type RGBA
+  ihdr[9] = 2;   // color type 2 = truecolour (RGB, no alpha)
   ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
   // add filter byte (0) per row
-  const raw = Buffer.alloc((width * 4 + 1) * height);
+  const stride = width * 3;
+  const raw = Buffer.alloc((stride + 1) * height);
   for (let y = 0; y < height; y++) {
-    raw[y * (width * 4 + 1)] = 0;
-    rgba.copy(raw, y * (width * 4 + 1) + 1, y * width * 4, (y + 1) * width * 4);
+    raw[y * (stride + 1)] = 0;
+    rgb.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
   }
   const idat = zlib.deflateSync(raw, { level: 9 });
   return Buffer.concat([
@@ -82,10 +90,9 @@ function circleCoverage(px, py, cx, cy, r) {
 }
 
 function drawIcon(size) {
-  const rgba = Buffer.alloc(size * size * 4);
+  const rgb = Buffer.alloc(size * size * 3);
   const topColor = [255, 138, 101];   // warm coral
   const botColor = [255, 183, 94];    // amber
-  const radius = size * 0.225;        // iOS-ish squircle radius
 
   // spoon geometry
   const bowlCx = size * 0.5;
@@ -97,10 +104,9 @@ function drawIcon(size) {
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const i = (y * size + x) * 4;
+      const i = (y * size + x) * 3;
       const t = y / size;
-      const bg = mix(topColor, botColor, t);
-      const bgCov = roundedRectCoverage(x + 0.5, y + 0.5, 0, 0, size, size, radius);
+      const bg = mix(topColor, botColor, t);   // gradient fills the whole square
 
       // white spoon (bowl + handle)
       const bowl = circleCoverage(x + 0.5, y + 0.5, bowlCx, bowlCy, bowlR);
@@ -110,25 +116,29 @@ function drawIcon(size) {
       );
       const spoon = Math.max(bowl, handle);
 
-      // composite: bg over transparent, white over bg
-      let r = bg[0], g = bg[1], b = bg[2];
-      r = lerp(r, 255, spoon);
-      g = lerp(g, 255, spoon);
-      b = lerp(b, 255, spoon);
-
-      rgba[i] = Math.round(r);
-      rgba[i + 1] = Math.round(g);
-      rgba[i + 2] = Math.round(b);
-      rgba[i + 3] = Math.round(bgCov * 255);
+      // composite white spoon over the opaque gradient background
+      rgb[i]     = Math.round(lerp(bg[0], 255, spoon));
+      rgb[i + 1] = Math.round(lerp(bg[1], 255, spoon));
+      rgb[i + 2] = Math.round(lerp(bg[2], 255, spoon));
     }
   }
-  return encodePNG(size, size, rgba);
+  return encodePNG(size, size, rgb);
 }
 
 const outDir = path.join(__dirname, '..', 'icons');
 fs.mkdirSync(outDir, { recursive: true });
 const sizes = { 'icon-180.png': 180, 'icon-192.png': 192, 'icon-512.png': 512, 'icon-1024.png': 1024 };
+const rendered = {};
 for (const [name, size] of Object.entries(sizes)) {
-  fs.writeFileSync(path.join(outDir, name), drawIcon(size));
+  rendered[size] = drawIcon(size);
+  fs.writeFileSync(path.join(outDir, name), rendered[size]);
   console.log('wrote', name, size + 'x' + size);
+}
+
+// Keep the native iOS App Store icon (1024, opaque, no alpha) in sync.
+const iosIcon = path.join(__dirname, '..', 'ios', 'TinyTastes',
+  'Assets.xcassets', 'AppIcon.appiconset', 'icon-1024.png');
+if (fs.existsSync(path.dirname(iosIcon))) {
+  fs.writeFileSync(iosIcon, rendered[1024]);
+  console.log('wrote ios AppIcon icon-1024.png 1024x1024');
 }

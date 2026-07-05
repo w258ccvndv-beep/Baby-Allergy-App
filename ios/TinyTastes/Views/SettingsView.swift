@@ -15,6 +15,7 @@ struct SettingsView: View {
 
     @State private var exporting = false
     @State private var importing = false
+    @State private var confirmImport = false
     @State private var confirmReset = false
     @State private var importMessage: String?
 
@@ -38,14 +39,14 @@ struct SettingsView: View {
                         Label("Export backup (.json)", systemImage: "square.and.arrow.up")
                     }
                     Button {
-                        importing = true
+                        confirmImport = true
                     } label: {
                         Label("Import backup", systemImage: "square.and.arrow.down")
                     }
                 } header: {
                     Text("Your data")
                 } footer: {
-                    Text("Data lives on this device and syncs privately through your iCloud account to your other devices (and a co-parent sharing the same Apple ID). Export a backup before switching accounts or as an extra safety net.")
+                    Text("Data lives on this device and syncs privately through your iCloud account to your other devices (and a co-parent sharing the same Apple ID). Export a backup before switching accounts or as an extra safety net. Importing replaces everything currently stored.")
                 }
 
                 Section {
@@ -53,6 +54,14 @@ struct SettingsView: View {
                         confirmReset = true
                     } label: {
                         Text("Reset everything")
+                    }
+                }
+
+                Section("About") {
+                    NavigationLink {
+                        PrivacyPolicyView()
+                    } label: {
+                        Label("Privacy policy", systemImage: "hand.raised")
                     }
                 }
 
@@ -86,6 +95,12 @@ struct SettingsView: View {
                     loaded = false
                     loadProfile()
                 }
+            }
+            .alert("Import backup?", isPresented: $confirmImport) {
+                Button("Choose file…") { importing = true }
+                Button("Cancel", role: .cancel) { }
+            } message: {
+                Text("This replaces all data currently on this device — and in your iCloud sync — with the contents of the backup file. Export a backup first if you want to keep what's here.")
             }
             .alert("Reset everything?",
                    isPresented: $confirmReset) {

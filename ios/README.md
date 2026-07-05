@@ -1,9 +1,10 @@
 # Tiny Tastes — Native iOS App (SwiftUI) 🥄
 
 A fully native iPhone app for introducing first foods and common allergens,
-built around the **"Leo First Foods — Allergens and Baby Led Weaning"**
-spreadsheet: all 150 foods with categories, allergen classes, FPIES flags,
-nutrient highlights, choking-hazard notes, and Leo's progress to date.
+built around a 150-food first-foods catalog: categories, allergen classes,
+FPIES flags, nutrient highlights, and choking-hazard notes. The catalog is
+generic reference data — the app ships with **no pre-seeded feeding history**,
+so every family starts from a clean slate.
 
 > ⚠️ **Not medical advice.** Tiny Tastes is a personal tracking tool. Always talk
 > with your pediatrician or allergist before introducing allergens — especially
@@ -53,10 +54,8 @@ the iCloud entries from `TinyTastes/TinyTastes.entitlements` and rebuild.
 
 ## Features
 
-- **150-food catalog** from the First Foods spreadsheet, grouped by category,
-  searchable, with allergen/FPIES/nutrient tags and serving notes
-- **Leo's history pre-loaded**: intro dates, extra tries, likes/dislikes,
-  deemed-safe foods
+- **150-food catalog**, grouped by category, searchable, with allergen/FPIES/
+  nutrient tags and serving notes
 - **Log a taste**: amount, reaction level, symptoms, severe-reaction prompt
 - **Watch window**: local notification ~2h after a clean new food, plus a
   **Home Screen widget** with a live countdown

@@ -40,17 +40,11 @@ const CATEGORY_EMOJI = {
 };
 const emojiFor = (f) => EMOJI[f.name.trim()] || CATEGORY_EMOJI[f.category] || '🍴';
 
-// Status seeded from the sheet:
-//   allergic reaction ticked -> reaction; deemed safe -> tolerated;
-//   intro date logged -> introducing; otherwise not started.
-function status(f) {
-  if (f.reaction) return 'reaction';
-  if (f.deemedSafe) return 'established';
-  if (f.introDate) return 'in_progress';
-  return 'not_started';
-}
-// Tries recorded in the sheet beyond the dated intro (2nd/3rd/4th checkboxes).
-const extraTries = (f) => [f.tries2, f.tries3, f.tries4].filter(Boolean).length;
+// The catalog ships as generic reference data ONLY. Per-child progress from
+// the source spreadsheet (intro dates, likes/dislikes, "deemed safe", prior
+// reactions, extra tries) is intentionally NOT emitted — every install must
+// start from a clean slate so one family's private feeding history is never
+// bundled into the app or seeded into another parent's records.
 
 const NEVER = [
   ['Apple wedges (raw)','Choking risk','Cook apple until soft or cut raw apple into thin slices'],
@@ -82,10 +76,11 @@ const webFoods = foods.map(f => ({
   category: f.category,
   allergen: f.allergen,
   fpies: f.fpies, calcium: f.calcium, iron: f.iron, superfood: f.superfood, fff: f.fff,
-  status: status(f),
-  introDate: f.introDate || null,
-  sheetTries: extraTries(f),
-  liked: f.liked, disliked: f.disliked,
+  // Reference data only — no per-child progress (see note above).
+  status: 'not_started',
+  introDate: null,
+  sheetTries: 0,
+  liked: false, disliked: false,
   ideas: f.note || '',
 }));
 
@@ -110,13 +105,7 @@ const rows = foods.map(f => {
   if (f.iron) parts.push('iron: true');
   if (f.superfood) parts.push('superfood: true');
   if (f.fff) parts.push('fff: true');
-  if (f.deemedSafe) parts.push('deemedSafe: true');
-  if (f.introDate) parts.push(`introDate: ${q(f.introDate)}`);
-  const t = extraTries(f);
-  if (t) parts.push(`sheetTries: ${t}`);
-  if (f.reaction) parts.push('hadReaction: true');
-  if (f.liked) parts.push('liked: true');
-  if (f.disliked) parts.push('disliked: true');
+  // Per-child progress fields are intentionally omitted (see note above).
   if (f.note) parts.push(`note: ${q(f.note)}`);
   return `        SeedFood(${parts.join(', ')}),`;
 }).join('\n');
@@ -170,7 +159,5 @@ ${neverRows}
 `;
 fs.writeFileSync(path.join(__dirname, '..', 'ios', 'TinyTastes', 'Model', 'FoodCatalog.swift'), swiftOut);
 
-console.log('foods:', webFoods.length,
-  '| tolerated:', webFoods.filter(f => f.status === 'established').length,
-  '| introducing:', webFoods.filter(f => f.status === 'in_progress').length);
+console.log('foods:', webFoods.length, '(reference data only — no seeded progress)');
 console.log('wrote catalog.js and ios/TinyTastes/Model/FoodCatalog.swift');

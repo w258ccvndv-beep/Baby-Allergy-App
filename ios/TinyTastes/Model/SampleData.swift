@@ -1,8 +1,9 @@
 import Foundation
 
 enum Catalog {
-    /// The full First Foods spreadsheet catalog, including Leo's progress
-    /// (intro dates become logged tastes; deemed-safe foods start tolerated).
+    /// The full First Foods catalog as generic reference data. Every food
+    /// starts at "not started" with no logged tastes — the app ships no
+    /// pre-seeded feeding history, so each family begins from a clean slate.
     static func defaultAllergens() -> [Allergen] {
         FoodCatalog.seeds.map { allergen(from: $0) }
     }

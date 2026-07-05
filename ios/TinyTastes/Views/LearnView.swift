@@ -6,7 +6,7 @@ struct LearnView: View {
             List {
                 Section {
                     Banner(style: .danger,
-                           title: "Emergency signs — call 911",
+                           title: "Emergency signs — call your local emergency number (911 in the US)",
                            message: "Trouble or noisy breathing, swelling of the lips/tongue/face, repeated vomiting, or a baby who turns pale, floppy, or very sleepy. Don't wait.")
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)

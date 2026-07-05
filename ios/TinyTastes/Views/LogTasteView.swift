@@ -68,7 +68,7 @@ struct LogTasteView: View {
                     Section {
                         Banner(style: .danger,
                                title: "⚠️ Possible serious reaction",
-                               message: "If your baby is struggling to breathe, swelling, or becoming floppy/pale, call 911 now.")
+                               message: "If your baby is struggling to breathe, swelling, or becoming floppy/pale, call your local emergency number (911 in the US) now.")
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
                     }
