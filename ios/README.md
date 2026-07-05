@@ -66,6 +66,10 @@ the iCloud entries from `TinyTastes/TinyTastes.entitlements` and rebuild.
   babies" list with ways to adapt
 - **iCloud sync** (SwiftData + CloudKit private database) across devices
   signed into the same Apple ID; JSON backup export/import as a safety net
+- **Tiny Tastes Plus** — a StoreKit 2 subscription (monthly/yearly, free-trial
+  ready) that unlocks the **pediatrician report**, unlimited custom foods, and
+  iCloud sync. All safety-critical tracking stays free. See
+  [`APP_STORE.md`](APP_STORE.md) for the full launch + monetization checklist.
 
 ## What's inside
 

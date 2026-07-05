@@ -23,6 +23,9 @@ struct TinyTastesApp: App {
             }
         }
         Bootstrap.run(context: ModelContext(container))
+        // Kick off StoreKit: load products and the current entitlement so the
+        // paywall and premium gates are ready by the time a view needs them.
+        _ = Store.shared
     }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -37,6 +40,10 @@ struct TinyTastesApp: App {
             // Catch any edits made this session so the widget stays current.
             if phase == .background || phase == .inactive {
                 SnapshotUpdater.update(context: container.mainContext)
+            } else if phase == .active {
+                // Re-check the subscription on foreground (renewals, refunds,
+                // purchases made on another device).
+                Task { await Store.shared.updateEntitlements() }
             }
         }
     }

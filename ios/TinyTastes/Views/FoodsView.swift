@@ -4,7 +4,17 @@ import SwiftData
 struct FoodsView: View {
     @Query(sort: \FoodItem.name) private var foods: [FoodItem]
     @State private var showAddFood = false
+    @State private var showPaywall = false
     @State private var searchText = ""
+    private var store = Store.shared
+
+    /// Foods the user added themselves (catalog foods always have a category).
+    private var customFoodCount: Int { foods.filter { $0.category.isEmpty }.count }
+    private static let freeCustomLimit = 5
+
+    private var canAddCustomFood: Bool {
+        store.isPlus || customFoodCount < Self.freeCustomLimit
+    }
 
     /// A named group of foods for one category section.
     private struct CategoryGroup: Identifiable {
@@ -55,17 +65,35 @@ struct FoodsView: View {
 
                 Section {
                     Button {
-                        showAddFood = true
+                        if canAddCustomFood {
+                            showAddFood = true
+                        } else {
+                            showPaywall = true
+                        }
                     } label: {
-                        Label("Add a custom food", systemImage: "plus")
+                        HStack {
+                            Label("Add a custom food", systemImage: "plus")
+                            if !canAddCustomFood {
+                                Spacer()
+                                Image(systemName: "sparkles")
+                                    .font(.caption).foregroundStyle(.ttAccent)
+                            }
+                        }
                     }
                 } footer: {
-                    Text("Tap a food to log a taste or see its history.")
+                    if !store.isPlus {
+                        Text("Tap a food to log a taste or see its history. Free plan includes up to \(Self.freeCustomLimit) custom foods — upgrade to Plus for unlimited.")
+                    } else {
+                        Text("Tap a food to log a taste or see its history.")
+                    }
                 }
             }
             .searchable(text: $searchText, prompt: "Search foods")
             .navigationTitle("Foods")
             .sheet(isPresented: $showAddFood) { AddFoodView() }
+            .sheet(isPresented: $showPaywall) {
+                PaywallView(headline: "Add unlimited foods")
+            }
         }
     }
 }
