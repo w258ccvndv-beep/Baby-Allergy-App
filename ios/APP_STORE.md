@@ -81,13 +81,49 @@ analytics, update both this form and the manifest.
 Subscriptions require reachable **Privacy Policy** and **Terms of Use (EULA)**
 links, and the paywall points at them (`Legal` in `PaywallView.swift`).
 - **Done:** `privacy.html` and `terms.html` ship in the repo root and deploy
-  with the GitHub Pages site, so the paywall links resolve to
-  `https://w258ccvndv-beep.github.io/Baby-Allergy-App/privacy.html` (and
-  `terms.html`). Paste those same URLs into App Store Connect's Privacy Policy
-  field and the subscription metadata.
-- If you set up a custom domain (e.g. `tinytastes.app`), update the two URLs in
-  `Legal` and re-point them; the page content stays the same.
+  with the GitHub Pages site. On the custom domain (step 6b) they resolve to
+  `https://tinytastes.app/privacy.html` and `https://tinytastes.app/terms.html`
+  — the URLs already wired into `Legal`. Paste the privacy URL into App Store
+  Connect's Privacy Policy field and the subscription metadata.
 - Review the placeholder contact email in both pages before publishing.
+
+## 6b. Point the custom domain (tinytastes.app) at GitHub Pages
+
+The repo already contains a `CNAME` file (`tinytastes.app`), which tells Pages
+to serve the site from that domain once DNS resolves. To finish:
+
+> ⚠️ **Order matters.** Once this branch merges to `main`, Pages reads the
+> `CNAME` file and starts redirecting the old `*.github.io` URL to
+> `tinytastes.app`. If DNS isn't set up yet, the live site will be briefly
+> unreachable. **Register the domain and add the DNS records (steps 1–2) before
+> merging**, or merge and then add DNS promptly.
+
+1. **Register `tinytastes.app`** at any registrar (Cloudflare, Namecheap, Google
+   Domains successor, etc.). `.app` is on the HSTS preload list, so it's
+   HTTPS-only by design — GitHub provisions the TLS cert for you automatically.
+2. **Add these DNS records** at your registrar, pointing the apex at GitHub's
+   Pages servers:
+
+   | Type  | Name/Host | Value |
+   | ----- | --------- | ----- |
+   | A     | `@`       | `185.199.108.153` |
+   | A     | `@`       | `185.199.109.153` |
+   | A     | `@`       | `185.199.110.153` |
+   | A     | `@`       | `185.199.111.153` |
+   | AAAA  | `@`       | `2606:50c0:8000::153` |
+   | AAAA  | `@`       | `2606:50c0:8001::153` |
+   | AAAA  | `@`       | `2606:50c0:8002::153` |
+   | AAAA  | `@`       | `2606:50c0:8003::153` |
+   | CNAME | `www`     | `w258ccvndv-beep.github.io.` |
+
+3. In the repo: **Settings → Pages → Custom domain** — it should already show
+   `tinytastes.app` from the `CNAME` file. Wait for the green "DNS check
+   successful", then tick **Enforce HTTPS** (may take up to an hour after DNS
+   propagates for the cert to issue).
+4. Verify `https://tinytastes.app/privacy.html` and `.../terms.html` load.
+
+Until DNS is set up, the same files remain reachable at the default Pages URL
+`https://w258ccvndv-beep.github.io/Baby-Allergy-App/privacy.html`.
 
 ## 7. Test purchases before you ship
 
