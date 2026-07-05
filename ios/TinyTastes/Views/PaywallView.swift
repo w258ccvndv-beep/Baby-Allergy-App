@@ -5,8 +5,11 @@ import StoreKit
 /// paywall. Replace the privacy/terms URLs with pages you actually host
 /// before submitting (see ios/APP_STORE.md).
 enum Legal {
-    static let privacyPolicy = URL(string: "https://tinytastes.app/privacy")!
-    static let termsOfUse    = URL(string: "https://tinytastes.app/terms")!
+    // Published from this repo via GitHub Pages (privacy.html / terms.html).
+    // Swap these for a custom domain (e.g. https://tinytastes.app/privacy) if
+    // you set one up.
+    static let privacyPolicy = URL(string: "https://w258ccvndv-beep.github.io/Baby-Allergy-App/privacy.html")!
+    static let termsOfUse    = URL(string: "https://w258ccvndv-beep.github.io/Baby-Allergy-App/terms.html")!
     /// Apple's standard EULA — fine to use if you don't host your own terms.
     static let appleStdEULA  = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
 }

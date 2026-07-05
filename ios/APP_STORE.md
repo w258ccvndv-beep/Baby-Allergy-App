@@ -79,12 +79,15 @@ analytics, update both this form and the manifest.
 ## 6. Host two web pages (required)
 
 Subscriptions require reachable **Privacy Policy** and **Terms of Use (EULA)**
-links, and the paywall points at them (`Legal` in `PaywallView.swift`):
-- Replace `https://tinytastes.app/privacy` and `.../terms` with real URLs, or
-  use Apple's standard EULA (`Legal.appleStdEULA`) for terms.
-- You already deploy a GitHub Pages site from this repo — add `privacy.html`
-  and `terms.html` there and point the URLs at them. Keep it simple: "we don't
-  collect your data; it stays on your device and your iCloud."
+links, and the paywall points at them (`Legal` in `PaywallView.swift`).
+- **Done:** `privacy.html` and `terms.html` ship in the repo root and deploy
+  with the GitHub Pages site, so the paywall links resolve to
+  `https://w258ccvndv-beep.github.io/Baby-Allergy-App/privacy.html` (and
+  `terms.html`). Paste those same URLs into App Store Connect's Privacy Policy
+  field and the subscription metadata.
+- If you set up a custom domain (e.g. `tinytastes.app`), update the two URLs in
+  `Legal` and re-point them; the page content stays the same.
+- Review the placeholder contact email in both pages before publishing.
 
 ## 7. Test purchases before you ship
 
