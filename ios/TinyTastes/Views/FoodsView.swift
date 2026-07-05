@@ -76,7 +76,7 @@ struct FoodsView: View {
                             if !canAddCustomFood {
                                 Spacer()
                                 Image(systemName: "sparkles")
-                                    .font(.caption).foregroundStyle(.ttAccent)
+                                    .font(.caption).foregroundStyle(Color.ttAccent)
                             }
                         }
                     }

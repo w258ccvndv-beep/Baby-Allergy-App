@@ -106,7 +106,7 @@ struct PaywallView: View {
                 HStack(alignment: .top, spacing: 14) {
                     Image(systemName: f.icon)
                         .font(.title3)
-                        .foregroundStyle(.ttAccent)
+                        .foregroundStyle(Color.ttAccent)
                         .frame(width: 30)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(f.title).font(.subheadline.weight(.semibold))
@@ -150,7 +150,7 @@ struct PaywallView: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .foregroundStyle(selected ? .ttAccent : .secondary)
+                    .foregroundStyle(selected ? Color.ttAccent : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(isYearly ? "Yearly" : "Monthly")
@@ -160,7 +160,7 @@ struct PaywallView: View {
                                 .font(.caption2.weight(.bold))
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Color.ttGreen.opacity(0.18), in: Capsule())
-                                .foregroundStyle(.ttGreen)
+                                .foregroundStyle(Color.ttGreen)
                         }
                     }
                     if let offer = product.subscription?.introductoryOffer,

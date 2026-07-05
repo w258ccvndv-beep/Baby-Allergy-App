@@ -42,7 +42,8 @@ final class Store {
         Task { await refresh() }
     }
 
-    deinit { updatesTask?.cancel() }
+    // No deinit: this is an app-lifetime singleton, so the transaction
+    // listener is never cancelled.
 
     /// Reload the catalog and re-derive entitlements. Call on launch and when
     /// the app returns to the foreground.
