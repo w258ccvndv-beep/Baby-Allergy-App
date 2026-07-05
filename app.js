@@ -39,6 +39,13 @@
 
   const SEVERE_FLAGS = ['Trouble breathing', 'Swelling (lips, face, eyes)', 'Pale / floppy / very sleepy'];
 
+  // Units for logging how much of a food was offered. `label` shows in the
+  // dropdown; `amount` is composed as "<quantity> <unit>" for display.
+  const UNITS = [
+    'teaspoon(s)', 'tablespoon(s)', 'cup(s)', 'ounce(s)', 'ml',
+    'gram(s)', 'piece(s)', 'bite(s)', 'spoonful(s)', 'pinch', 'drop(s)',
+  ];
+
   const MEALS = [
     { key: 'breakfast', label: 'Breakfast', emoji: '🌅' },
     { key: 'lunch',     label: 'Lunch',     emoji: '🥪' },
@@ -192,6 +199,8 @@
               id: str(e.id, rid()),
               date: str(e.date, new Date().toISOString()),
               amount: str(e.amount, ''),
+              quantity: str(e.quantity, ''),
+              unit: str(e.unit, ''),
               reaction: VALID_REACTIONS.includes(e.reaction) ? e.reaction : 'none',
               symptoms: Array.isArray(e.symptoms) ? e.symptoms.filter(s => typeof s === 'string') : [],
               notes: str(e.notes, ''),
@@ -1404,6 +1413,30 @@
 
   /* ----------------------------- Log sheet ------------------------------ */
   // Pass editExp (an existing exposure of allergenId) to edit it in place.
+  // Split a stored exposure into { quantity, unit } for the amount picker.
+  // Prefers the structured fields; otherwise best-effort parses legacy free
+  // text like "½ teaspoon" so old logs stay editable without data loss.
+  function parseAmount(exp) {
+    if (!exp) return { quantity: '', unit: '' };
+    if (exp.quantity != null || exp.unit != null) {
+      return { quantity: (exp.quantity || '').trim(), unit: exp.unit || '' };
+    }
+    const raw = (exp.amount || '').trim();
+    if (!raw) return { quantity: '', unit: '' };
+    const lower = raw.toLowerCase();
+    // Match against known units by their base word (unit minus the "(s)").
+    const match = UNITS.find(u => {
+      const base = u.replace('(s)', '').toLowerCase();
+      return lower.includes(base);
+    });
+    if (match) {
+      const base = match.replace('(s)', '').toLowerCase();
+      const quantity = raw.slice(0, lower.indexOf(base)).trim();
+      return { quantity, unit: match };
+    }
+    return { quantity: raw, unit: '' };
+  }
+
   function openLogSheet(allergenId, editExp) {
     let reaction = editExp ? editExp.reaction : 'none';
     let symptoms = editExp ? editExp.symptoms.slice() : [];
@@ -1452,7 +1485,19 @@
     body.appendChild(foodField);
 
     body.appendChild(el(`<div class="field"><label>When</label><input id="ls-when" type="datetime-local" value="${editExp ? toLocalInput(editExp.date) : nowLocalInput()}" max="${nowLocalInput()}"/></div>`));
-    body.appendChild(el(`<div class="field"><label>Amount (optional)</label><input id="ls-amount" type="text" placeholder="e.g. ½ teaspoon" autocomplete="off" value="${editExp ? esc(editExp.amount) : ''}"/></div>`));
+    // Amount: a quantity + a unit picked from a list, rather than free text.
+    const amt = parseAmount(editExp);
+    const amountField = el(`<div class="field">
+      <label>Amount (optional)</label>
+      <div style="display:flex;gap:8px;">
+        <input id="ls-qty" type="text" inputmode="decimal" placeholder="e.g. ½" autocomplete="off" style="flex:0 0 40%;" value="${esc(amt.quantity)}"/>
+        <select id="ls-unit" style="flex:1;">
+          <option value=""${amt.unit ? '' : ' selected'}>Unit…</option>
+          ${UNITS.map(u => `<option value="${esc(u)}"${amt.unit === u ? ' selected' : ''}>${esc(u)}</option>`).join('')}
+        </select>
+      </div>
+    </div>`);
+    body.appendChild(amountField);
 
     // reaction segmented
     body.appendChild(el(`<div class="field"><label>Reaction</label></div>`));
@@ -1504,9 +1549,13 @@
       const a = chosen;
       if (!a) { alert('Pick a food first — search for it at the top of this form.'); return; }
       const whenVal = $('#ls-when', body).value;
+      const qty = $('#ls-qty', body).value.trim();
+      const unit = $('#ls-unit', body).value;
       const fields = {
         date: whenVal ? new Date(whenVal).toISOString() : new Date().toISOString(),
-        amount: $('#ls-amount', body).value.trim(),
+        quantity: qty,
+        unit: unit,
+        amount: [qty, unit].filter(Boolean).join(' '),
         reaction: reaction,
         symptoms: symptoms.slice(),
         notes: $('#ls-notes', body).value.trim(),
