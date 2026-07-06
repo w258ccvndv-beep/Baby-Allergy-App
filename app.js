@@ -1442,35 +1442,42 @@
     let symptoms = editExp ? editExp.symptoms.slice() : [];
     const body = el('<div></div>');
 
-    // food picker — search instead of a 150-entry dropdown
-    // (fixed when editing an existing entry)
-    let chosen = allergenId ? state.allergens.find(x => x.id === allergenId) : null;
-    const foodField = el(`<div class="field"><label>Which food?</label><div id="ls-pick"></div></div>`);
+    // Food picker — search instead of a 150-entry dropdown. When logging a new
+    // taste you can pick several foods at once (e.g. a mixed meal); editing an
+    // existing entry stays locked to that one food.
+    const editing = !!editExp;
+    let chosen = allergenId ? state.allergens.filter(x => x.id === allergenId) : [];
+    const foodField = el(`<div class="field"><label>${editing ? 'Which food?' : 'Which foods?'}</label>${editing ? '' : '<p class="hint" style="margin:-4px 0 8px;">Pick one or more — the details below apply to each.</p>'}<div id="ls-pick"></div></div>`);
     const pickBox = $('#ls-pick', foodField);
     function drawPick() {
       pickBox.innerHTML = '';
-      if (chosen) {
-        const row = el(`<div style="display:flex;align-items:center;gap:10px;background:var(--fill);border-radius:12px;padding:10px 14px;">
-          <span style="font-size:24px;">${esc(chosen.emoji)}</span>
-          <span style="flex:1;font-size:16px;font-weight:500;">${esc(chosen.name)}</span>
-          ${editExp ? '' : '<button class="edit-link" type="button">Change</button>'}
+      // Show each already-picked food as a removable chip/row.
+      chosen.forEach(food => {
+        const row = el(`<div style="display:flex;align-items:center;gap:10px;background:var(--fill);border-radius:12px;padding:10px 14px;margin-bottom:8px;">
+          <span style="font-size:24px;">${esc(food.emoji)}</span>
+          <span style="flex:1;font-size:16px;font-weight:500;">${esc(food.name)}</span>
+          ${editing ? '' : '<button class="edit-link" type="button">Remove</button>'}
         </div>`);
-        const change = $('.edit-link', row);
-        if (change) change.onclick = () => { chosen = null; drawPick(); };
+        const remove = $('.edit-link', row);
+        if (remove) remove.onclick = () => { chosen = chosen.filter(x => x !== food); drawPick(); };
         pickBox.appendChild(row);
-      } else {
-        const input = el(`<input type="search" placeholder="🔍 Search foods…" autocomplete="off"/>`);
+      });
+      // When editing, the food is fixed. Otherwise always offer the search box
+      // so more foods can be added to this taste.
+      if (!editing) {
+        const input = el(`<input type="search" placeholder="🔍 ${chosen.length ? 'Add another food…' : 'Search foods…'}" autocomplete="off"/>`);
         const results = el(`<div class="list" style="margin-top:8px;max-height:260px;overflow-y:auto;"></div>`);
         const drawResults = (q) => {
           results.innerHTML = '';
           q = (q || '').trim().toLowerCase();
           state.allergens
+            .filter(a => !chosen.includes(a))
             .filter(a => !q || a.name.toLowerCase().includes(q) || (a.allergen || '').toLowerCase().includes(q))
             .sort((a, b) => a.name.localeCompare(b.name))
             .slice(0, 8)
             .forEach(a => {
               const r = el(`<button class="row" type="button"><span class="emoji">${esc(a.emoji)}</span><span class="row-main"><div class="row-title">${esc(a.name)}</div></span>${statusBadge(a)}</button>`);
-              r.onclick = () => { chosen = a; drawPick(); };
+              r.onclick = () => { chosen.push(a); drawPick(); };
               results.appendChild(r);
             });
           if (!results.children.length) results.appendChild(el(`<div style="padding:14px;color:var(--text-2);font-size:14px;">No foods match “${esc(q)}”.</div>`));
@@ -1546,8 +1553,7 @@
     toggleSymptoms();
 
     saveBtn.onclick = () => {
-      const a = chosen;
-      if (!a) { alert('Pick a food first — search for it at the top of this form.'); return; }
+      if (!chosen.length) { alert('Pick a food first — search for it at the top of this form.'); return; }
       const whenVal = $('#ls-when', body).value;
       const qty = $('#ls-qty', body).value.trim();
       const unit = $('#ls-unit', body).value;
@@ -1561,12 +1567,17 @@
         notes: $('#ls-notes', body).value.trim(),
       };
       if (editExp) {
+        const a = chosen[0];
         const ex = a.exposures.find(x => x.id === editExp.id);
         if (ex) Object.assign(ex, fields);
+        recomputeStatus(a);
       } else {
-        a.exposures.push(Object.assign({ id: uid() }, fields));
+        // Record the same taste against every selected food.
+        chosen.forEach(a => {
+          a.exposures.push(Object.assign({ id: uid() }, fields));
+          recomputeStatus(a);
+        });
       }
-      recomputeStatus(a);
       save();
       scheduleWatchNotifications();
       closeSheet();
