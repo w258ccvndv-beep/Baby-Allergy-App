@@ -110,15 +110,22 @@ own copy from then on.
 
 ## Run locally
 
-It's plain HTML/CSS/JS — no build step. Serve the folder over HTTP:
+It's plain HTML/CSS/JS — no build step. The quickest way is the bundled test
+server (no dependencies, always shows your latest edits):
 
 ```bash
-python3 -m http.server 8099
+node tools/dev-server.js
 # then open http://localhost:8099
 ```
 
-(A service worker requires `http://localhost` or HTTPS — opening the file
-directly with `file://` won't register it.)
+Any static server works too, e.g. `python3 -m http.server 8099`. (Opening the
+file directly with `file://` won't work — use `http://localhost`.)
+
+### Test changes before they go live
+
+See **[TESTING.md](TESTING.md)** for the safe workflow: run the app locally,
+verify with `sh tools/check.sh`, then push to `main` to deploy. Your local test
+data is kept separate from the live app, so you can experiment freely.
 
 ## Project structure
 

@@ -18,6 +18,7 @@ jobs:
           node --check app.js
           node --check sw.js
           node --check tools/gen-icons.js
+          node --check tools/dev-server.js
       - name: Validate JSON / manifest
         run: |
           node -e "JSON.parse(require('fs').readFileSync('manifest.webmanifest','utf8')); console.log('manifest OK')"
