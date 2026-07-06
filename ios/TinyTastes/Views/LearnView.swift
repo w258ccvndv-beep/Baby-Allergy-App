@@ -14,7 +14,7 @@ struct LearnView: View {
 
                 Section("The basics") {
                     bullet("Start solids around 4–6 months, once baby can sit with support and shows interest. Confirm timing with your pediatrician.")
-                    bullet("Introducing allergens early and regularly may help reduce the risk of developing food allergies.")
+                    bullet("Major guidelines (e.g. the AAP and NIAID) note that introducing allergens early and regularly may help reduce the risk of developing food allergies — ask your pediatrician about your baby.")
                     bullet("Offer one new allergen at a time so you know what caused any reaction.")
                 }
 

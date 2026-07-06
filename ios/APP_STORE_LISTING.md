@@ -8,10 +8,12 @@ subscription terms are disclosed.
 ---
 
 ## App Name  (max 30)
-**Tiny Tastes: First Foods**  ·  25 chars
-
-> Plain "Tiny Tastes" (11) is nicer if the name is free in App Store Connect.
-> If it's taken, the version above adds a keyword and usually clears.
+> ⚠️ **Do not lock this in yet — see [`NAMING.md`](NAMING.md).** "Tiny Tastes"
+> is already used by another children's-eating app on the App Store, and
+> "First Foods Database®" is a registered Solid Starts mark, so avoid pairing
+> "First Foods" into the name. Pick a cleared, distinctive name first; the copy
+> below works with whatever name you land on. The placeholder used throughout
+> these docs is still "Tiny Tastes" only until you choose.
 
 ## Subtitle  (max 30)
 **Allergen & first-foods log**  ·  27 chars

@@ -55,7 +55,7 @@ struct FoodDetailView: View {
                 Text("History")
             } footer: {
                 if food.sheetTries > 0 {
-                    Text("＋ \(food.sheetTries) more \(food.sheetTries == 1 ? "try" : "tries") checked off in the First Foods spreadsheet.")
+                    Text("＋ \(food.sheetTries) more \(food.sheetTries == 1 ? "try" : "tries") checked off in your imported food list.")
                 }
             }
 
