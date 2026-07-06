@@ -27,12 +27,9 @@ let plusFeatures: [PlusFeature] = [
     .init(icon: "fork.knife",
           title: "Unlimited custom foods",
           detail: "Track anything beyond the 150-food catalog — as many of your own foods as you like."),
-    .init(icon: "icloud.fill",
-          title: "Private iCloud sync",
-          detail: "Keep every device and a co-parent in sync, backed up and end-to-end private."),
     .init(icon: "heart.fill",
-          title: "Support a tiny team",
-          detail: "No ads, ever. Your subscription keeps Tiny Tastes independent and growing."),
+          title: "Support Tiny Tastes",
+          detail: "No ads and no data selling, ever. Your subscription keeps the app independent and improving."),
 ]
 
 struct PaywallView: View {

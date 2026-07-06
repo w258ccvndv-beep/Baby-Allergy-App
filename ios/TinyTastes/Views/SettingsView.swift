@@ -158,7 +158,7 @@ struct SettingsView: View {
             } header: {
                 Text("Tiny Tastes Plus")
             } footer: {
-                Text("Unlock doctor reports, unlimited custom foods, and iCloud sync.")
+                Text("Unlock doctor reports and unlimited custom foods, and support the app.")
             }
         }
     }
