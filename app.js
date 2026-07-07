@@ -795,7 +795,7 @@
     const todayPlan = state.mealPlan[isoDay(new Date())];
     if (todayPlan && MEAL_KEYS.some(m => (todayPlan[m] || []).length)) {
       c.appendChild(el(`<div class="section-title" style="display:flex;align-items:center;justify-content:space-between;">Today's plan<button class="edit-link" id="edit-plan">Edit</button></div>`));
-      const card = el('<div class="card" style="padding:6px 16px;"></div>');
+      const card = el('<div class="card" id="today-plan-card" role="button" tabindex="0" aria-label="Open meal plan" style="padding:6px 16px;cursor:pointer;"></div>');
       MEALS.forEach(meal => {
         const names = todayPlan[meal.key] || [];
         if (!names.length) return;
@@ -826,8 +826,14 @@
     $('#home-caregiver').onclick = openCaregiverSheet;
     const editNext = $('#edit-next');
     if (editNext) editNext.onclick = openSuggestSheet;
+    const goToPlan = () => { currentTab = 'plan'; planWeekOffset = 0; render(); };
     const editPlan = $('#edit-plan');
-    if (editPlan) editPlan.onclick = () => { currentTab = 'plan'; planWeekOffset = 0; render(); };
+    if (editPlan) editPlan.onclick = goToPlan;
+    const planCard = $('#today-plan-card');
+    if (planCard) {
+      planCard.onclick = goToPlan;
+      planCard.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToPlan(); } };
+    }
     bindFoodRows(c);
     startWatchTicker();
   }
