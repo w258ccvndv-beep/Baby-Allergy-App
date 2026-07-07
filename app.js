@@ -553,6 +553,9 @@
 
   function setTitle(t) { titleEl.textContent = t; }
 
+  // Remembers which tab was last painted so a re-render only resets the scroll
+  // position on an actual tab switch (see the note in renderInner).
+  let lastRenderedTab = null;
   function render() {
     try {
       renderInner();
@@ -586,8 +589,15 @@
     else if (currentTab === 'plan') renderPlan();
     else if (currentTab === 'timeline') renderTimeline();
     else if (currentTab === 'learn') renderLearn();
-    view.scrollTop = 0;
-    window.scrollTo(0, 0);
+    // Only jump to the top when the user actually switches to a different tab.
+    // In-place re-renders (removing/adding a meal-plan food, logging an
+    // exposure, flipping the plan week…) keep their scroll position so the
+    // change stays visible where it was made instead of yanking to the top.
+    if (currentTab !== lastRenderedTab) {
+      view.scrollTop = 0;
+      window.scrollTo(0, 0);
+    }
+    lastRenderedTab = currentTab;
   }
 
   /* ---------------------------- Onboarding ------------------------------ */
