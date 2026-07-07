@@ -218,6 +218,11 @@
       // sync or the catalog merge (capped so the doc doesn't grow forever)
       deletedExposures: Array.isArray(data.deletedExposures) ? data.deletedExposures.filter(x => typeof x === 'string').slice(-500) : [],
       deletedFoods: Array.isArray(data.deletedFoods) ? data.deletedFoods.filter(x => typeof x === 'string') : [],
+      // meal-plan deletion tombstones ("date|meal|foodname"); pruned to the same
+      // 30-day window as the plan itself so they can't be resurrected by sync.
+      deletedPlan: Array.isArray(data.deletedPlan)
+        ? data.deletedPlan.filter(x => typeof x === 'string' && x.slice(0, 10) >= isoDay(new Date(Date.now() - 30 * 86400000)))
+        : [],
       mealPlan: sanitizePlan(data.mealPlan),
       createdAt: typeof data.createdAt === 'number' ? data.createdAt : Date.now(),
       updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
@@ -262,6 +267,7 @@
       notifyWatch: false,
       deletedExposures: [],
       deletedFoods: [],
+      deletedPlan: [],
       mealPlan: {},
       createdAt: Date.now(),
       updatedAt: 0,
@@ -424,6 +430,7 @@
     // deletions from either side win over the other side's copy
     const delExp = new Set((local.deletedExposures || []).concat(remote.deletedExposures || []));
     const delFood = new Set((local.deletedFoods || []).concat(remote.deletedFoods || []));
+    const delPlan = new Set((local.deletedPlan || []).concat(remote.deletedPlan || []));
     const out = {
       version: SCHEMA_VERSION,
       child: remoteWins ? remote.child : local.child,
@@ -431,13 +438,27 @@
       notifyWatch: !!local.notifyWatch, // notification choice stays per-device
       deletedExposures: Array.from(delExp).slice(-500),
       deletedFoods: Array.from(delFood),
+      deletedPlan: Array.from(delPlan).slice(-1000),
       // meal plan merges per day: days only one side has are kept; a day both
-      // sides edited goes to whichever document was saved last
+      // sides edited goes to whichever document was saved last. Removed foods are
+      // tombstoned in delPlan so a deletion can't be resurrected from the other
+      // side (without this, deleting a day's last food just re-syncs it back).
       mealPlan: (function () {
         const lp = local.mealPlan || {}, rp = remote.mealPlan || {};
         const plan = {};
         Object.keys(lp).forEach(k => { plan[k] = lp[k]; });
         Object.keys(rp).forEach(k => { if (!plan[k] || remoteWins) plan[k] = rp[k]; });
+        Object.keys(plan).forEach(k => {
+          const day = plan[k] || {};
+          let any = false;
+          const cleaned = {};
+          MEAL_KEYS.forEach(m => {
+            cleaned[m] = (Array.isArray(day[m]) ? day[m] : [])
+              .filter(name => !delPlan.has(k + '|' + m + '|' + String(name).toLowerCase()));
+            if (cleaned[m].length) any = true;
+          });
+          if (any) plan[k] = cleaned; else delete plan[k];
+        });
         return plan;
       })(),
       createdAt: Math.min(local.createdAt || Date.now(), remote.createdAt || Date.now()),
@@ -1175,6 +1196,20 @@
     return state.allergens.find(a => a.name.toLowerCase() === name.toLowerCase());
   }
 
+  const planKey = (k, mealKey, name) => k + '|' + mealKey + '|' + String(name).toLowerCase();
+  // Tombstone a removed plan entry so family sync can't resurrect it.
+  function markPlanDeleted(k, mealKey, name) {
+    if (!Array.isArray(state.deletedPlan)) state.deletedPlan = [];
+    const key = planKey(k, mealKey, name);
+    if (state.deletedPlan.indexOf(key) === -1) state.deletedPlan.push(key);
+  }
+  // Re-adding a food clears its tombstone, otherwise the merge would strip it.
+  function unmarkPlanDeleted(k, mealKey, name) {
+    if (!Array.isArray(state.deletedPlan)) return;
+    const key = planKey(k, mealKey, name);
+    state.deletedPlan = state.deletedPlan.filter(x => x !== key);
+  }
+
   function mealChip(k, mealKey, name) {
     const a = foodByName(name);
     const warn = a && (a.status === 'reaction' || a.status === 'avoiding') ? ' ⚠️' : '';
@@ -1183,6 +1218,7 @@
     chip.onclick = () => {
       const day = planDay(k);
       day[mealKey] = day[mealKey].filter(n => n !== name);
+      markPlanDeleted(k, mealKey, name);
       if (!MEAL_KEYS.some(m => day[m].length)) delete state.mealPlan[k];
       save(); render();
     };
@@ -1226,6 +1262,7 @@
         add.onclick = () => openFoodPicker(`${meal.label} · ${isToday ? 'today' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}`, (a) => {
           const dd = planDay(k);
           if (dd[meal.key].indexOf(a.name) === -1) dd[meal.key].push(a.name);
+          unmarkPlanDeleted(k, meal.key, a.name);
           save(); render();
         });
         chips.appendChild(add);
