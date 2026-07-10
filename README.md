@@ -62,10 +62,12 @@ There are three layers, use as many as you like:
 
 This repo ships a GitHub Pages workflow (`.github/workflows/pages.yml`). Push
 to `main` and the site deploys to
-`https://<your-username>.github.io/Baby-Allergy-App/` automatically.
+**https://w258ccvndv-beep.github.io/Baby-Allergy-App/** automatically.
 If the first run fails, enable it once under **Settings → Pages → Source:
 GitHub Actions**, then re-run the workflow. Anyone with the link can install
-the app (Safari → Share → **Add to Home Screen**).
+the app (Safari → Share → **Add to Home Screen**) — the Pages site is public
+even while the repository stays private, so you can share the link without
+sharing the code.
 
 ### 2. One shared family log (recommended)
 
@@ -107,6 +109,13 @@ it returns to the foreground, and every minute while in use.
 No database? **Settings → Share my data (backup file)** sends a backup file;
 family members load it with **Settings → Import backup**. Each phone keeps its
 own copy from then on.
+
+## Feedback
+
+Testing this with friends? Tell them to open **Settings → Send feedback** in the
+app — it opens a pre-filled email (tagged with the app version) so reports are
+easy to act on. Change the destination address by editing `FEEDBACK_EMAIL` near
+the top of `app.js`, or clear it to hide the button.
 
 ## Run locally
 

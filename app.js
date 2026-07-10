@@ -8,6 +8,12 @@
 
   const STORE_KEY = 'tinyTastes.v1';
   const SCHEMA_VERSION = 1;
+  // Human-readable build tag, surfaced in Settings and attached to feedback
+  // emails so reports can be matched to a version. Bump alongside sw.js CACHE.
+  const APP_VERSION = 'v11';
+  // Where the Settings "Send feedback" button addresses email. Change this to
+  // your own address (or clear it to hide the button).
+  const FEEDBACK_EMAIL = 'byron.tsokolas@gmail.com';
   const VALID_STATUSES = ['not_started', 'in_progress', 'established', 'reaction', 'avoiding'];
   const VALID_REACTIONS = ['none', 'mild', 'moderate', 'severe'];
 
@@ -1765,7 +1771,19 @@
     const fileInput = el(`<input type="file" accept="application/json,.json" style="display:none"/>`);
     body.appendChild(exportBtn); body.appendChild(importBtn); body.appendChild(resetBtn); body.appendChild(fileInput);
 
-    body.appendChild(el(`<p class="disclaimer">Tiny Tastes is a tracking tool and does not provide medical advice.</p>`));
+    if (FEEDBACK_EMAIL) {
+      body.appendChild(el(`<div class="section-title">Feedback</div>`));
+      body.appendChild(el(`<p class="hint" style="margin-bottom:10px;">Found a bug or have an idea? I'd love to hear it — this app is a work in progress.</p>`));
+      const feedbackBtn = el(`<button class="btn secondary" style="margin-bottom:10px;">✉️ Send feedback</button>`);
+      body.appendChild(feedbackBtn);
+      feedbackBtn.onclick = () => {
+        const subject = encodeURIComponent('Tiny Tastes feedback');
+        const mailBody = encodeURIComponent(`\n\n— sent from Tiny Tastes ${APP_VERSION}`);
+        location.href = `mailto:${FEEDBACK_EMAIL}?subject=${subject}&body=${mailBody}`;
+      };
+    }
+
+    body.appendChild(el(`<p class="disclaimer">Tiny Tastes ${APP_VERSION} · a tracking tool that does not provide medical advice.</p>`));
 
     saveProfile.onclick = () => {
       state.child.name = $('#st-name', body).value.trim() || 'Baby';
