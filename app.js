@@ -10,10 +10,10 @@
   const SCHEMA_VERSION = 1;
   // Human-readable build tag, surfaced in Settings and attached to feedback
   // emails so reports can be matched to a version. Bump alongside sw.js CACHE.
-  const APP_VERSION = 'v11';
+  const APP_VERSION = 'v12';
   // Where the Settings "Send feedback" button addresses email. Change this to
   // your own address (or clear it to hide the button).
-  const FEEDBACK_EMAIL = 'byron.tsokolas@gmail.com';
+  const FEEDBACK_EMAIL = 'tinytasteapp@gmail.com';
   const VALID_STATUSES = ['not_started', 'in_progress', 'established', 'reaction', 'avoiding'];
   const VALID_REACTIONS = ['none', 'mild', 'moderate', 'severe'];
 
