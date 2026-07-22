@@ -10,7 +10,7 @@
   const SCHEMA_VERSION = 1;
   // Human-readable build tag, surfaced in Settings and attached to feedback
   // emails so reports can be matched to a version. Bump alongside sw.js CACHE.
-  const APP_VERSION = 'v12';
+  const APP_VERSION = 'v13';
   // Where the Settings "Send feedback" button addresses email. Change this to
   // your own address (or clear it to hide the button).
   const FEEDBACK_EMAIL = 'tinytasteapp@gmail.com';
@@ -1648,18 +1648,43 @@
   function a2name(id) { const a = state.allergens.find(x => x.id === id); return a ? a.name : 'food'; }
 
   function openAddFoodSheet() {
+    const catOpts = CATEGORY_ORDER
+      .map(cat => `<option value="${esc(cat)}"${cat === 'Fruits' ? ' selected' : ''}>${esc(cat)}</option>`)
+      .join('');
     const body = el(`<div>
       <div class="field"><label>Food name</label><input id="af-name" type="text" placeholder="e.g. Kiwi" autocomplete="off"/></div>
       <div class="field"><label>Emoji (optional)</label><input id="af-emoji" type="text" placeholder="🥝" maxlength="2"/></div>
+      <div class="field"><label>Category</label>
+        <select id="af-cat">${catOpts}</select>
+      </div>
+      <div class="field"><label>Allergen family (optional)</label><input id="af-allergen" type="text" placeholder="e.g. Kiwi, Tree Nuts — leave blank if none" autocomplete="off"/></div>
+      <div class="field"><label>Serving ideas (optional)</label><textarea id="af-ideas" placeholder="e.g. Soft ripe wedges, skin removed, sized for baby-led weaning"></textarea></div>
       <button class="btn" id="af-save">Add food</button>
     </div>`);
     $('#af-save', body).onclick = () => {
       const name = $('#af-name', body).value.trim();
-      if (!name) return;
+      if (!name) { alert('Give the food a name first.'); return; }
+      // Don't create a duplicate of a food that's already in the list.
+      const existing = state.allergens.find(a => a.name.trim().toLowerCase() === name.toLowerCase());
+      if (existing) {
+        alert(`${existing.name} is already in your foods list.`);
+        closeSheet(); detailId = existing.id; render();
+        return;
+      }
       // re-adding a previously deleted food lifts its tombstone
       state.deletedFoods = state.deletedFoods.filter(n => n !== name.toLowerCase());
-      state.allergens.push({ id: uid(), name, emoji: $('#af-emoji', body).value.trim() || '🍴', category: name, ideas: '', status: 'not_started', notes: '', exposures: [] });
-      save(); closeSheet(); render();
+      const food = {
+        id: uid(), name,
+        emoji: $('#af-emoji', body).value.trim() || '🍴',
+        category: $('#af-cat', body).value || 'Other',
+        allergen: $('#af-allergen', body).value.trim(),
+        ideas: $('#af-ideas', body).value.trim(),
+        status: 'not_started', notes: '', exposures: [],
+      };
+      state.allergens.push(food);
+      save(); closeSheet();
+      detailId = food.id; // jump straight to the new food so it's easy to log a taste
+      render();
     };
     openSheet('Add a food', body);
   }
