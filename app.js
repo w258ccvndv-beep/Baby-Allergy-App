@@ -10,7 +10,7 @@
   const SCHEMA_VERSION = 1;
   // Human-readable build tag, surfaced in Settings and attached to feedback
   // emails so reports can be matched to a version. Bump alongside sw.js CACHE.
-  const APP_VERSION = 'v13';
+  const APP_VERSION = 'v14';
   // Where the Settings "Send feedback" button addresses email. Change this to
   // your own address (or clear it to hide the button).
   const FEEDBACK_EMAIL = 'tinytasteapp@gmail.com';
@@ -435,8 +435,15 @@
     const remoteWins = preferRemote || (remote.updatedAt || 0) >= (local.updatedAt || 0);
     // deletions from either side win over the other side's copy
     const delExp = new Set((local.deletedExposures || []).concat(remote.deletedExposures || []));
-    const delFood = new Set((local.deletedFoods || []).concat(remote.deletedFoods || []));
     const delPlan = new Set((local.deletedPlan || []).concat(remote.deletedPlan || []));
+    // ...except a food that's present (live) in the more-recently-saved document
+    // beats a stale deletion tombstone from the other side. This is what makes
+    // re-adding a food you previously deleted stick, instead of the old tombstone
+    // silently dropping it again on the next family sync.
+    const newerDoc = remoteWins ? remote : local;
+    const liveInNewer = new Set((newerDoc.allergens || []).map(a => a.name.trim().toLowerCase()));
+    const delFood = new Set((local.deletedFoods || []).concat(remote.deletedFoods || [])
+      .filter(n => !liveInNewer.has(n)));
     const out = {
       version: SCHEMA_VERSION,
       child: remoteWins ? remote.child : local.child,
