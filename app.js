@@ -17,6 +17,21 @@
   const VALID_STATUSES = ['not_started', 'in_progress', 'established', 'reaction', 'avoiding'];
   const VALID_REACTIONS = ['none', 'mild', 'moderate', 'severe'];
 
+  // How many clean (no-reaction) tries mark a food as "Tolerated". The user
+  // picks this during setup; older docs without it fall back to the default.
+  const DEFAULT_TOLERANCE_TARGET = 3;
+  const TOLERANCE_MIN = 1, TOLERANCE_MAX = 10;
+  function clampTolerance(n) {
+    n = Math.round(Number(n));
+    if (!Number.isFinite(n)) return DEFAULT_TOLERANCE_TARGET;
+    return Math.min(TOLERANCE_MAX, Math.max(TOLERANCE_MIN, n));
+  }
+  // Current baby's threshold, guarding against a missing/old value.
+  function toleranceTarget() {
+    return (state && typeof state.toleranceTarget === 'number')
+      ? clampTolerance(state.toleranceTarget) : DEFAULT_TOLERANCE_TARGET;
+  }
+
   /* ---- Default allergen catalogue (the "Big 9" + common extras) --------- */
   const DEFAULT_ALLERGENS = [
     { name: 'Peanut',    emoji: '🥜', category: 'Peanut',    ideas: 'Thin smooth peanut butter mixed into warm water, breastmilk/formula, or stirred into purée. Never whole peanuts or thick globs (choking risk).' },
@@ -218,6 +233,7 @@
       version: SCHEMA_VERSION,
       child: { name: str(child.name, '').trim() || 'Baby', birthdate: str(child.birthdate, '') },
       allergens,
+      toleranceTarget: clampTolerance(data.toleranceTarget),
       seenDisclaimer: !!data.seenDisclaimer,
       notifyWatch: !!data.notifyWatch,
       // deletion tombstones — keep deletes from being resurrected by family
@@ -261,7 +277,7 @@
     return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
   }
 
-  function seedState(child) {
+  function seedState(child, tolerance) {
     const source = (typeof FOOD_CATALOG !== 'undefined' && Array.isArray(FOOD_CATALOG) && FOOD_CATALOG.length)
       ? FOOD_CATALOG
       : DEFAULT_ALLERGENS.map(d => Object.assign({ allergen: d.category }, d));
@@ -269,6 +285,7 @@
       version: SCHEMA_VERSION,
       child: child,
       allergens: source.map(foodFromCatalog),
+      toleranceTarget: clampTolerance(tolerance),
       seenDisclaimer: false,
       notifyWatch: false,
       deletedExposures: [],
@@ -447,6 +464,7 @@
     const out = {
       version: SCHEMA_VERSION,
       child: remoteWins ? remote.child : local.child,
+      toleranceTarget: clampTolerance((remoteWins ? remote.toleranceTarget : local.toleranceTarget)),
       seenDisclaimer: !!(local.seenDisclaimer || remote.seenDisclaimer),
       notifyWatch: !!local.notifyWatch, // notification choice stays per-device
       deletedExposures: Array.from(delExp).slice(-500),
@@ -572,7 +590,7 @@
     // Tries checked off in the spreadsheet count toward tolerance too.
     const clean = a.exposures.filter(e => e.reaction === 'none').length + (a.sheetTries || 0);
     if (hasReaction) a.status = 'reaction';
-    else if (clean >= 3 || a.status === 'established') a.status = 'established';
+    else if (clean >= toleranceTarget() || a.status === 'established') a.status = 'established';
     else if (a.exposures.length > 0 || (a.sheetTries || 0) > 0) a.status = 'in_progress';
     else a.status = 'not_started';
   }
@@ -655,6 +673,22 @@
             <label>Date of birth (optional)</label>
             <input id="ob-dob" type="date" />
           </div>
+          <div class="field">
+            <label>Clean tries before a food counts as tolerated</label>
+            <select id="ob-tolerance">
+              <option value="1">1 clean try</option>
+              <option value="2">2 clean tries</option>
+              <option value="3" selected>3 clean tries</option>
+              <option value="4">4 clean tries</option>
+              <option value="5">5 clean tries</option>
+              <option value="6">6 clean tries</option>
+              <option value="7">7 clean tries</option>
+              <option value="8">8 clean tries</option>
+              <option value="9">9 clean tries</option>
+              <option value="10">10 clean tries</option>
+            </select>
+            <p class="hint">A food moves from “Introducing” to “Tolerated” after this many tries with no reaction. You can change this later in Settings.</p>
+          </div>
           <button class="btn" id="ob-start">Get started</button>
         </div>
         <div class="card">
@@ -670,7 +704,8 @@
     $('#ob-start').onclick = () => {
       const name = $('#ob-name').value.trim() || 'Baby';
       const dob = $('#ob-dob').value || '';
-      state = seedState({ name, birthdate: dob });
+      const tolerance = clampTolerance($('#ob-tolerance').value);
+      state = seedState({ name, birthdate: dob }, tolerance);
       save();
       currentTab = 'home';
       render();
@@ -792,7 +827,7 @@
     c.appendChild(el(`<button class="btn" id="home-log">＋ Log a food</button>`));
     c.appendChild(el(`<button class="btn secondary" id="home-caregiver" style="margin-top:10px;">🧸 Safe foods for caregivers</button>`));
 
-    // introducing dashboard — foods on their way to "tolerated" (3 clean tries)
+    // introducing dashboard — foods on their way to "tolerated" (clean tries)
     const introducing = state.allergens
       .filter(a => a.status === 'in_progress')
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -801,7 +836,7 @@
       const list = el('<div class="list"></div>');
       introducing.forEach(a => list.appendChild(introRow(a)));
       c.appendChild(list);
-      c.appendChild(el(`<p class="hint">3 clean tries and a food graduates to “Tolerated”.</p>`));
+      c.appendChild(el(`<p class="hint">${toleranceTarget()} clean ${toleranceTarget() === 1 ? 'try' : 'tries'} and a food graduates to “Tolerated”.</p>`));
     }
 
     // today's meal plan, if one exists
@@ -968,20 +1003,21 @@
   }
 
   // Home-dashboard row for a food that's mid-introduction: shows progress
-  // toward the 3 clean tries that mark it tolerated.
+  // toward the clean tries that mark it tolerated (target chosen at setup).
   function introRow(a) {
+    const target = toleranceTarget();
     const clean = a.exposures.filter(e => e.reaction === 'none').length + (a.sheetTries || 0);
-    const done = Math.min(clean, 3);
+    const done = Math.min(clean, target);
     const last = a.exposures.length ? a.exposures.reduce((m, e) => new Date(e.date) > new Date(m.date) ? e : m) : null;
     const likeMark = a.liked ? ' · 👍' : (a.disliked ? ' · 👎' : '');
-    const sub = `${done} of 3 clean tries${last ? ' · last ' + relativeDay(last.date) : ''}${likeMark}`;
+    const sub = `${done} of ${target} clean tries${last ? ' · last ' + relativeDay(last.date) : ''}${likeMark}`;
     const row = el(`
       <button class="row" data-food="${a.id}">
         <span class="emoji">${esc(a.emoji)}</span>
         <span class="row-main">
           <div class="row-title">${esc(a.name)}</div>
           <div class="row-sub">${esc(sub)}</div>
-          <div class="mini-progress"><div style="width:${Math.round(done / 3 * 100)}%"></div></div>
+          <div class="mini-progress"><div style="width:${Math.round(done / target * 100)}%"></div></div>
         </span>
         <span class="chev">›</span>
       </button>
@@ -1708,9 +1744,15 @@
 
   function openSettings() {
     const body = el('<div></div>');
+    const curTolerance = toleranceTarget();
+    const tolOpts = [];
+    for (let n = TOLERANCE_MIN; n <= TOLERANCE_MAX; n++) {
+      tolOpts.push(`<option value="${n}"${n === curTolerance ? ' selected' : ''}>${n} clean ${n === 1 ? 'try' : 'tries'}</option>`);
+    }
     body.appendChild(el(`
       <div class="field"><label>Baby's name</label><input id="st-name" type="text" value="${esc(state.child.name)}"/></div>
       <div class="field"><label>Date of birth</label><input id="st-dob" type="date" value="${esc(state.child.birthdate||'')}"/></div>
+      <div class="field"><label>Clean tries before a food counts as tolerated</label><select id="st-tolerance">${tolOpts.join('')}</select><p class="hint">A food moves from “Introducing” to “Tolerated” after this many tries with no reaction.</p></div>
     `));
     const saveProfile = el(`<button class="btn secondary">Save profile</button>`);
     body.appendChild(saveProfile);
@@ -1820,6 +1862,10 @@
     saveProfile.onclick = () => {
       state.child.name = $('#st-name', body).value.trim() || 'Baby';
       state.child.birthdate = $('#st-dob', body).value || '';
+      state.toleranceTarget = clampTolerance($('#st-tolerance', body).value);
+      // Re-evaluate every food against the new threshold (a lower target may
+      // promote foods to "Tolerated"; a higher one is respected going forward).
+      state.allergens.forEach(recomputeStatus);
       save(); closeSheet(); render();
     };
     exportBtn.onclick = exportBackup;
