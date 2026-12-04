@@ -18,7 +18,7 @@ struct DisclaimerView: View {
                         bullet("Talk to your doctor before starting — particularly with eczema, prior reactions, or family allergy history.")
                         bullet("Introduce one new allergen at a time, earlier in the day, when baby is healthy.")
                         bullet("Watch closely for about 2 hours afterward.")
-                        bullet("Call emergency services (911) immediately for trouble breathing, swelling of the face/lips/tongue, repeated vomiting, or a baby who becomes pale, floppy, or very sleepy.")
+                        bullet("Call your local emergency number (911 in the US) immediately for trouble breathing, swelling of the face/lips/tongue, repeated vomiting, or a baby who becomes pale, floppy, or very sleepy.")
                     }
 
                     Button {

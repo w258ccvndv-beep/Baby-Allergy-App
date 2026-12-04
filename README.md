@@ -94,6 +94,16 @@ Database that you own. One person does this once (~5 minutes):
    Data is readable/writable only by someone who knows your family code — a
    long random secret the app generates. Nothing else in the database is
    accessible, and there's nothing to browse without the code.
+
+   > ⚠️ **Security note.** These rules make each family's data readable and
+   > writable by anyone who has the (long, random, hard-to-guess) family code —
+   > there is no account or password. Treat the code and invite links like a
+   > secret: share them only with people you trust, and don't post them
+   > publicly. For a small family log this trade-off is usually fine, but be
+   > aware there is no server-side rate limiting or per-user access control. If
+   > you want stronger protection, use Firebase Authentication and scope the
+   > rules to authenticated users, or stick to the manual backup-file hand-off
+   > below, which needs no database at all. Family sync is entirely optional.
 4. Copy the database URL shown above the data view (looks like
    `https://<project>-default-rtdb.firebaseio.com`).
 5. In Tiny Tastes: **Settings → Family sync → paste the URL → Start family

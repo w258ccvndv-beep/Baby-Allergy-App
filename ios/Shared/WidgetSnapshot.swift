@@ -42,7 +42,7 @@ struct WidgetSnapshot: Codable {
 
     static var placeholder: WidgetSnapshot {
         var s = WidgetSnapshot()
-        s.babyName = "Leo"
+        s.babyName = "Baby"
         s.tolerated = 4
         s.total = 150
         s.started = 13

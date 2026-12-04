@@ -26,7 +26,7 @@ enum WatchReminder {
             let content = UNMutableNotificationContent()
             let who = (babyName?.isEmpty == false) ? babyName! : "your baby"
             content.title = "Watch window ending"
-            content.body = "It's been ~2 hours since \(who) tried \(foodName). If all went well, that taste is in the clear. 💛"
+            content.body = "It's been ~2 hours since \(who) tried \(foodName). If you noticed anything, jot it down — and follow your pediatrician's guidance. 💛"
             content.sound = .default
 
             let interval = max(1, fireDate.timeIntervalSinceNow)
