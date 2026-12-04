@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Generates app icons (PNG) with no external dependencies, using only Node's
 // built-in zlib + a tiny hand-rolled PNG encoder. Draws a warm rounded-square
-// with a white feeding-spoon motif.
+// with a white feeding-spoon motif — a tilted spoon with an elliptical bowl,
+// which reads clearly as a spoon (the old centered circle-on-a-stalk looked
+// more like a lollipop). Edges are anti-aliased via 4x4 supersampling.
 const zlib = require('zlib');
 const fs = require('fs');
 const path = require('path');
@@ -77,8 +79,34 @@ function roundedRectCoverage(px, py, x, y, w, h, r) {
   return Math.max(0, Math.min(1, 0.5 - dist));
 }
 
-function circleCoverage(px, py, cx, cy, r) {
-  return Math.max(0, Math.min(1, 0.5 - (Math.hypot(px - cx, py - cy) - r)));
+// Boolean hit-tests in normalised [0,1] icon space; anti-aliasing comes from
+// supersampling in drawIcon, so these only need a clean inside/outside answer.
+function inRoundedRect(px, py, x, y, w, h, r) {
+  const cx = Math.max(x + r, Math.min(px, x + w - r));
+  const cy = Math.max(y + r, Math.min(py, y + h - r));
+  const inX = px >= x + r && px <= x + w - r;
+  const inY = py >= y + r && py <= y + h - r;
+  if (inX && (py >= y && py <= y + h)) return true;
+  if (inY && (px >= x && px <= x + w)) return true;
+  return Math.hypot(px - cx, py - cy) <= r;
+}
+
+// The spoon lives in its own frame (long axis vertical, bowl up top) and is
+// rotated by THETA so it tilts like a spoon at rest rather than a lollipop.
+const THETA = 22 * Math.PI / 180;
+const COS = Math.cos(THETA), SIN = Math.sin(THETA);
+const BOWL = { cx: 0.0, cy: -0.245, rx: 0.180, ry: 0.230 };
+const HANDLE = { x: -0.052, y: -0.150, w: 0.104, h: 0.520, r: 0.052 };
+
+function inSpoon(u, v) {
+  // inverse-rotate the sample into the spoon's local frame (centre 0.5,0.5)
+  const ux = u - 0.5, uy = v - 0.5;
+  const lx = ux * COS + uy * SIN;
+  const ly = -ux * SIN + uy * COS;
+  const bx = (lx - BOWL.cx) / BOWL.rx;
+  const by = (ly - BOWL.cy) / BOWL.ry;
+  if (bx * bx + by * by <= 1) return true;
+  return inRoundedRect(lx, ly, HANDLE.x, HANDLE.y, HANDLE.w, HANDLE.h, HANDLE.r);
 }
 
 function drawIcon(size) {
@@ -86,40 +114,33 @@ function drawIcon(size) {
   const topColor = [255, 138, 101];   // warm coral
   const botColor = [255, 183, 94];    // amber
   const radius = size * 0.225;        // iOS-ish squircle radius
-
-  // spoon geometry
-  const bowlCx = size * 0.5;
-  const bowlCy = size * 0.40;
-  const bowlR = size * 0.165;
-  const handleW = size * 0.085;
-  const handleTop = bowlCy + bowlR * 0.55;
-  const handleBot = size * 0.78;
+  const SS = 4;                       // supersample factor per axis
 
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = (y * size + x) * 4;
+      let bgCov = 0, spoonCov = 0;
+
+      for (let sy = 0; sy < SS; sy++) {
+        for (let sx = 0; sx < SS; sx++) {
+          const px = x + (sx + 0.5) / SS;
+          const py = y + (sy + 0.5) / SS;
+          if (inRoundedRect(px, py, 0, 0, size, size, radius)) bgCov++;
+          if (inSpoon(px / size, py / size)) spoonCov++;
+        }
+      }
+      const samples = SS * SS;
+      const bgA = bgCov / samples;
+      const spoon = (spoonCov / samples) * bgA;   // spoon only shows over the tile
+
       const t = y / size;
       const bg = mix(topColor, botColor, t);
-      const bgCov = roundedRectCoverage(x + 0.5, y + 0.5, 0, 0, size, size, radius);
 
-      // white spoon (bowl + handle)
-      const bowl = circleCoverage(x + 0.5, y + 0.5, bowlCx, bowlCy, bowlR);
-      const handle = roundedRectCoverage(
-        x + 0.5, y + 0.5,
-        bowlCx - handleW / 2, handleTop, handleW, handleBot - handleTop, handleW / 2
-      );
-      const spoon = Math.max(bowl, handle);
-
-      // composite: bg over transparent, white over bg
-      let r = bg[0], g = bg[1], b = bg[2];
-      r = lerp(r, 255, spoon);
-      g = lerp(g, 255, spoon);
-      b = lerp(b, 255, spoon);
-
-      rgba[i] = Math.round(r);
-      rgba[i + 1] = Math.round(g);
-      rgba[i + 2] = Math.round(b);
-      rgba[i + 3] = Math.round(bgCov * 255);
+      // composite white spoon over the gradient background
+      rgba[i]     = Math.round(lerp(bg[0], 255, spoon));
+      rgba[i + 1] = Math.round(lerp(bg[1], 255, spoon));
+      rgba[i + 2] = Math.round(lerp(bg[2], 255, spoon));
+      rgba[i + 3] = Math.round(bgA * 255);
     }
   }
   return encodePNG(size, size, rgba);
