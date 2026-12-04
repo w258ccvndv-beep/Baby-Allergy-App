@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import StoreKit
 import UniformTypeIdentifiers
 
 struct SettingsView: View {
@@ -18,6 +19,11 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var importMessage: String?
 
+    @State private var showPaywall = false
+    @State private var showReport = false
+    @State private var manageSubscriptions = false
+    private var store = Store.shared
+
     var body: some View {
         NavigationStack {
             Form {
@@ -30,6 +36,8 @@ struct SettingsView: View {
                                    in: ...Date(), displayedComponents: .date)
                     }
                 }
+
+                plusSection
 
                 Section {
                     Button {
@@ -103,6 +111,54 @@ struct SettingsView: View {
                 Button("OK") { importMessage = nil }
             } message: {
                 Text(importMessage ?? "")
+            }
+            .sheet(isPresented: $showPaywall) { PaywallView() }
+            .sheet(isPresented: $showReport) { PediatricianReportView() }
+            .manageSubscriptionsSheet(isPresented: $manageSubscriptions)
+        }
+    }
+
+    @ViewBuilder
+    private var plusSection: some View {
+        if store.isPlus {
+            Section {
+                Button {
+                    showReport = true
+                } label: {
+                    Label("Doctor report", systemImage: "doc.text.fill")
+                }
+                Button {
+                    manageSubscriptions = true
+                } label: {
+                    Label("Manage subscription", systemImage: "creditcard")
+                }
+            } header: {
+                Label("Tiny Tastes Plus", systemImage: "sparkles")
+            } footer: {
+                Text("Thanks for supporting Tiny Tastes. 💛")
+            }
+        } else {
+            Section {
+                Button {
+                    showPaywall = true
+                } label: {
+                    HStack {
+                        Label("Upgrade to Plus", systemImage: "sparkles")
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                Button {
+                    Task { await store.restore() }
+                } label: {
+                    Label("Restore purchases", systemImage: "arrow.clockwise")
+                }
+            } header: {
+                Text("Tiny Tastes Plus")
+            } footer: {
+                Text("Unlock doctor reports and unlimited custom foods, and support the app.")
             }
         }
     }

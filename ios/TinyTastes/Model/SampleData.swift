@@ -29,7 +29,7 @@ enum Catalog {
         if let iso = seed.introDate, let day = isoDay.date(from: iso) {
             var e = Exposure()
             e.date = day.addingTimeInterval(12 * 3600) // midday, avoids TZ day-shift
-            e.notes = "First taste — imported from the First Foods spreadsheet"
+            e.notes = "First taste — imported from your food list"
             a.exposures = [e]
         }
         return a

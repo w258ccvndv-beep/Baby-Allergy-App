@@ -1,0 +1,4 @@
+# Rendered output — regenerate with render.js
+out/
+# Your real app captures (may contain personal/baby data — keep out of git)
+shots/

@@ -144,7 +144,7 @@
         id: uid(),
         date: new Date(f.introDate + 'T12:00:00').toISOString(),
         amount: '', reaction: 'none', symptoms: [],
-        notes: 'First taste — imported from the First Foods spreadsheet',
+        notes: 'First taste — imported from your food list',
       });
     }
     return a;
@@ -1084,7 +1084,7 @@
 
     c.appendChild(el(`<div class="section-title">History</div>`));
     if (a.sheetTries) {
-      c.appendChild(el(`<p class="hint" style="margin-bottom:8px;">＋ ${a.sheetTries} more ${a.sheetTries === 1 ? 'try' : 'tries'} checked off in the First Foods spreadsheet.</p>`));
+      c.appendChild(el(`<p class="hint" style="margin-bottom:8px;">＋ ${a.sheetTries} more ${a.sheetTries === 1 ? 'try' : 'tries'} checked off in your imported food list.</p>`));
     }
     if (!a.exposures.length) {
       c.appendChild(el(`<div class="card"><p style="margin:0;color:var(--text-2)">No tastes logged yet.</p></div>`));
@@ -1445,7 +1445,7 @@
           <h4>The basics</h4>
           <ul>
             <li>Start solids around <strong>4–6 months</strong>, once baby can sit with support and shows interest. Confirm timing with your pediatrician.</li>
-            <li>Introducing allergens <strong>early and regularly</strong> may help reduce the risk of developing food allergies.</li>
+            <li>Major guidelines (e.g. the AAP and NIAID) note that introducing allergens <strong>early and regularly</strong> may help reduce the risk of developing food allergies — ask your pediatrician about your baby.</li>
             <li>Offer one new allergen at a time so you know what caused any reaction.</li>
           </ul>
 
